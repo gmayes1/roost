@@ -411,6 +411,7 @@ public actor HPSession {
             guard !Task.isCancelled else { return }
             receiveVideo(datagram)
         }
+        if let failure = videoSocket.failure { await fail("video stream stopped: \(failure)") }
     }
 
     private func audioLoop() async {

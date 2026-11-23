@@ -173,6 +173,7 @@ final class SessionModel: Identifiable {
         self.username = username
         self.password = password
         display = try? RemoteDisplay()
+        pictureInPicture.onStart = { [weak self] in self?.refresh() }
     }
 
     func connect() {

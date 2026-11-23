@@ -25,14 +25,36 @@ actor Transport {
         ) {
             TCP()
                 .noDelay(true)
+                .connectionTimeout(15)
                 .keepalive(idleTimeInSeconds: 30, count: 4, intervalInSeconds: 10)
         }
     }
 
-    /// Starts the connection by waiting for the host's first bytes (RFB hosts speak first), so an unreachable
-    /// Mac fails here with a readable reason.
+    /// Starts the connection by waiting for the host's first bytes (RFB hosts speak first). A connection that
+    /// can't be made (refused, no route, unknown name) fails here with a readable reason instead of waiting.
     func open() async throws {
-        try await fill()
+        guard let connection else { throw Failure.closed }
+        let (states, stateSink) = AsyncStream.makeStream(of: NetworkConnection<TCP>.State.self)
+        connection.onStateUpdate { _, state in stateSink.yield(state) }
+        defer { stateSink.finish() }
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { try await self.fill() }
+            group.addTask {
+                for await state in states {
+                    switch state {
+                    case .waiting(let error), .failed(let error):
+                        throw Failure.connectionFailed(Self.describe(error))
+                    case .cancelled:
+                        throw Failure.closed
+                    default:
+                        continue
+                    }
+                }
+                try await Task.sleep(for: .seconds(3600))
+            }
+            defer { group.cancelAll() }
+            try await group.next()
+        }
     }
 
     nonisolated static func describe(_ error: NWError) -> String {

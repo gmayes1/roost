@@ -7,23 +7,33 @@ import UIKit
 struct SessionPresenter: UIViewControllerRepresentable {
     @Binding var session: SessionModel?
 
+    final class Coordinator {
+        weak var current: SessionHostController?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeUIViewController(context: Context) -> UIViewController { UIViewController() }
 
     func updateUIViewController(_ anchor: UIViewController, context: Context) {
-        let presented = anchor.presentedViewController as? SessionHostController
+        let coordinator = context.coordinator
+        let current = coordinator.current
         if let model = session {
-            guard presented?.model !== model else { return }
+            guard current?.model !== model else { return }
             model.onClose = { session = nil }
             let host = SessionHostController(model: model)
+            coordinator.current = host
             DispatchQueue.main.async {
-                if let presented {
-                    presented.dismiss(animated: false) { anchor.present(host, animated: true) }
+                if let current {
+                    current.model.disconnect()
+                    current.dismiss(animated: false) { anchor.present(host, animated: true) }
                 } else {
                     anchor.present(host, animated: true)
                 }
             }
-        } else if let presented {
-            presented.dismiss(animated: true)
+        } else if let current {
+            coordinator.current = nil
+            current.dismiss(animated: true)
         }
     }
 }
@@ -32,6 +42,7 @@ final class SessionHostController: UIHostingController<AnyView> {
     let model: SessionModel
     private var watcher: Task<Void, Never>?
     private var lockObserver: NSObjectProtocol?
+    private var sceneObservers: [NSObjectProtocol] = []
 
     init(model: SessionModel) {
         self.model = model
@@ -55,12 +66,23 @@ final class SessionHostController: UIHostingController<AnyView> {
             MainActor.assumeIsolated { self?.syncLock() }
         }
         syncLock()
+        let center = NotificationCenter.default
+        sceneObservers = [
+            center.addObserver(forName: UIScene.didEnterBackgroundNotification, object: view.window?.windowScene, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.model.sceneChanged(.background) }
+            },
+            center.addObserver(forName: UIScene.didActivateNotification, object: view.window?.windowScene, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.model.sceneChanged(.active) }
+            },
+        ]
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         watcher?.cancel()
         if let lockObserver { NotificationCenter.default.removeObserver(lockObserver) }
+        sceneObservers.forEach(NotificationCenter.default.removeObserver)
+        sceneObservers = []
     }
 
     private func syncLock() {

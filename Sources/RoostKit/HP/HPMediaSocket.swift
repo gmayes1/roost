@@ -18,6 +18,9 @@ public final class HPMediaSocket: @unchecked Sendable {
     private let lock = NSLock()
     private var connection: NetworkConnection<UDP>?
     private var tasks: [Task<Void, Never>] = []
+    private var error: String?
+    /// Why the socket stopped receiving, if it failed rather than being closed.
+    public var failure: String? { lock.withLock { error } }
 
     /// Binds local `port` and targets `host:port`.
     public init(host: String, port: UInt16) {
@@ -38,14 +41,25 @@ public final class HPMediaSocket: @unchecked Sendable {
         let continuation = continuation
         let receiver = Task {
             while !Task.isCancelled {
-                guard let message = try? await connection.receive() else { break }
-                if !message.content.isEmpty { continuation.yield([UInt8](message.content)) }
+                do {
+                    let message = try await connection.receive()
+                    if !message.content.isEmpty { continuation.yield([UInt8](message.content)) }
+                } catch {
+                    if !Task.isCancelled { self.lock.withLock { self.error = "\(error)" } }
+                    break
+                }
             }
             continuation.finish()
         }
         let sender = Task { [outboundQueue] in
             for await bytes in outboundQueue {
-                try? await connection.send(bytes)
+                do {
+                    try await connection.send(bytes)
+                } catch {
+                    self.lock.withLock { self.error = "\(error)" }
+                    continuation.finish()
+                    return
+                }
             }
         }
         lock.withLock { tasks = [receiver, sender] }

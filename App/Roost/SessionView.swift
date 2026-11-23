@@ -93,6 +93,9 @@ struct SessionView: View {
             .onChange(of: scenePhase) {
                 if scenePhase != .active { hardware.releaseHeldKeys() }
             }
+            .onChange(of: softKeyboard) {
+                if !softKeyboard { focus = .canvas }
+            }
             .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: model.clickCount)
             .sensoryFeedback(.selection, trigger: model.wantsHighPerformance)
             .sensoryFeedback(trigger: model.phase) { old, new in

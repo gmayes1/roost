@@ -26,6 +26,15 @@ final class HardwareInput {
             center.addObserver(forName: .GCKeyboardDidConnect, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.attachKeyboard() }
             },
+            center.addObserver(forName: .GCKeyboardDidDisconnect, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.releaseHeldKeys()
+                    self?.keyboardLive = false
+                }
+            },
+            center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.releaseHeldKeys() }
+            },
             center.addObserver(forName: .GCMouseDidConnect, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.attachMouse() }
             },

@@ -22,6 +22,16 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
     private var sourceSize = CGSize.zero
     private var dirty = false
     private var pump: Task<Void, Never>?
+    private var lastComposed = ContinuousClock.now
+    private var composingFrame = false
+    /// Asks the session for a whole fresh screen when PiP starts.
+    var onStart: (() -> Void)?
+
+    /// Composing costs a scale or a VideoToolbox transfer per update, so it runs fully only while PiP shows,
+    /// and once a second otherwise to keep a recent frame ready for an automatic start.
+    private var shouldCompose: Bool {
+        isActive || ContinuousClock.now - lastComposed > .seconds(1)
+    }
     private static let maxWidth: CGFloat = 1280
 
     override init() {
@@ -33,6 +43,8 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
     /// Call once the layer is in a window. Lets PiP start on its own when the app goes to the background.
     func prepare() {
         guard controller == nil, AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
+        try? AVAudioSession.sharedInstance().setActive(true)
         let controller = AVPictureInPictureController(contentSource: .init(sampleBufferDisplayLayer: layer, playbackDelegate: self))
         controller.canStartPictureInPictureAutomaticallyFromInline = true
         controller.delegate = self
@@ -72,7 +84,8 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
 
     /// Standard Screen Sharing rectangles, scaled into the canvas.
     func apply(_ update: FrameUpdate) {
-        guard controller != nil, let canvas = ensureCanvas(width: update.width, height: update.height) else { return }
+        guard controller != nil, shouldCompose, let canvas = ensureCanvas(width: update.width, height: update.height) else { return }
+        lastComposed = .now
         CVPixelBufferLockBaseAddress(canvas, [])
         defer { CVPixelBufferUnlockBaseAddress(canvas, []) }
         let base = CVPixelBufferGetBaseAddress(canvas)!
@@ -100,7 +113,11 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
 
     /// One High Performance tile, converted from 4:4:4 YCbCr and scaled into its strip of the canvas.
     func tile(_ pixelBuffer: CVPixelBuffer, row: Int, canvasWidth: Int, canvasHeight: Int) {
-        guard controller != nil, let transfer, let canvas = ensureCanvas(width: canvasWidth, height: canvasHeight) else { return }
+        if row == 0 {
+            composingFrame = controller != nil && shouldCompose
+            if composingFrame { lastComposed = .now }
+        }
+        guard composingFrame, let transfer, let canvas = ensureCanvas(width: canvasWidth, height: canvasHeight) else { return }
         let tileHeight = CVPixelBufferGetHeight(pixelBuffer)
         let cw = CVPixelBufferGetWidth(canvas), ch = CVPixelBufferGetHeight(canvas)
         let y0 = Int(CGFloat(row) * scale)
@@ -186,13 +203,14 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
     // MARK: AVPictureInPictureControllerDelegate
 
     nonisolated func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
-        Task { @MainActor in
-            self.isActive = true
-            self.dirty = true
+        MainActor.assumeIsolated {
+            isActive = true
+            dirty = true
+            onStart?()
         }
     }
 
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
-        Task { @MainActor in self.isActive = false }
+        MainActor.assumeIsolated { isActive = false }
     }
 }
