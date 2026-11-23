@@ -1,0 +1,542 @@
+import CoreVideo
+import Foundation
+import Testing
+@testable import RoostKit
+
+private func hpHex(_ s: String) -> [UInt8] {
+    let clean = s.replacingOccurrences(of: " ", with: "")
+    var out: [UInt8] = []
+    var i = clean.startIndex
+    while i < clean.endIndex {
+        let j = clean.index(i, offsetBy: 2)
+        out.append(UInt8(clean[i ..< j], radix: 16)!)
+        i = j
+    }
+    return out
+}
+
+private func packet(
+    ssrc: UInt32 = 1, seq: UInt16, ts: UInt32 = 1000, marker: Bool = false, payload: [UInt8], at t: Double = 0
+) -> HPRTPPacket {
+    HPRTPPacket(ssrc: ssrc, sequence: seq, timestamp: ts, marker: marker, payload: payload, arrival: t)
+}
+
+private func single(type: UInt8, donl: UInt16, body: [UInt8] = [0xaa]) -> [UInt8] {
+    [type << 1, 0x01, UInt8(donl >> 8), UInt8(donl & 0xff)] + body
+}
+
+@Suite("HEVC depacketizer")
+struct HPDepacketizerTests {
+    @Test func aggregationSplitsVPSandSPS() {
+        var d = HPHEVCDepacketizer()
+        let nals = d.depacketize(packet(seq: 1, payload: hpHex("6001 0007 0003 4001aa 0003 4201bb")))
+        #expect(nals.map(\.bytes) == [hpHex("4001aa"), hpHex("4201bb")])
+        #expect(nals.map(\.donl) == [7, 7])
+        #expect(nals.map(\.type) == [32, 33])
+    }
+
+    @Test func aggregationStopsOnZeroSizeOrOverrun() {
+        var d = HPHEVCDepacketizer()
+        #expect(d.depacketize(packet(seq: 1, payload: hpHex("6001 0007 0003 4001aa 0000 0003 4201bb"))).count == 1)
+        #expect(d.depacketize(packet(seq: 2, payload: hpHex("6001 0007 0003 4001aa 0009 4201bb"))).count == 1)
+    }
+
+    @Test func threeFragmentsJoinToIDR() {
+        var d = HPHEVCDepacketizer()
+        #expect(d.depacketize(packet(seq: 10, payload: hpHex("62019300070102"))).isEmpty)
+        #expect(d.depacketize(packet(seq: 11, payload: hpHex("620113000703"))).isEmpty)
+        let out = d.depacketize(packet(seq: 12, payload: hpHex("620153000704")))
+        #expect(out.count == 1)
+        #expect(out[0].bytes == hpHex("260101020304"))
+        #expect(out[0].donl == 7)
+        #expect(out[0].isIRAP)
+    }
+
+    @Test func missingMiddleFragmentDropsNAL() {
+        var d = HPHEVCDepacketizer()
+        _ = d.depacketize(packet(seq: 10, payload: hpHex("62019300070102")))
+        #expect(d.depacketize(packet(seq: 12, payload: hpHex("620153000704"))).isEmpty)
+    }
+
+    @Test func fragmentsAcrossSequenceGapAreNotJoined() {
+        var d = HPHEVCDepacketizer()
+        _ = d.depacketize(packet(seq: 10, payload: hpHex("62019300070102")))
+        _ = d.depacketize(packet(seq: 11, payload: hpHex("620113000703")))
+        #expect(d.depacketize(packet(seq: 13, payload: hpHex("620153000704"))).isEmpty)
+    }
+
+    @Test func singleNALDropsDONL() {
+        var d = HPHEVCDepacketizer()
+        let out = d.depacketize(packet(seq: 1, payload: hpHex("020100080909")))
+        #expect(out == [HPNALUnit(bytes: hpHex("02010909"), donl: 8)])
+    }
+
+    @Test func firstDONLOfUnitIsSeven() {
+        var d = HPHEVCDepacketizer()
+        let nals = d.depacketize(packet(seq: 1, payload: hpHex("62019300070102")))
+            + d.depacketize(packet(seq: 2, payload: hpHex("6001 0007 0003 4001aa")))
+        #expect(nals.first?.donl == 7)
+    }
+}
+
+@Suite("Parameter sets")
+struct HPParameterSetTests {
+    @Test func ppsIDExpGolomb() {
+        #expect(HPParameterSets.ppsID(of: [0x44, 0x01, 0x80]) == 0)
+        #expect(HPParameterSets.ppsID(of: [0x44, 0x01, 0x40]) == 1)
+        #expect(HPParameterSets.ppsID(of: [0x44, 0x01, 0x38]) == 6)
+        #expect(HPParameterSets.ppsID(of: hpHex("440 1c1 7286 0c46 24".replacingOccurrences(of: " ", with: ""))) == 0)
+    }
+
+    @Test func ppsProbes() {
+        let wavefront = hpHex("4401c172860c4624")
+        let plain = hpHex("4401c172860c4224")
+        #expect(HPParameterSets.ppsID(of: wavefront) == 0)
+        #expect(HPParameterSets.ppsID(of: plain) == 0)
+        #expect(HPParameterSets.parsePPS(wavefront) == HPPPSInfo(id: 0, spsID: 0, tilesEnabled: false, entropyCodingSyncEnabled: true))
+        #expect(HPParameterSets.parsePPS(plain) == HPPPSInfo(id: 0, spsID: 0, tilesEnabled: false, entropyCodingSyncEnabled: false))
+    }
+
+    @Test func cachesAndDetectsSPSChange() {
+        var sets = HPParameterSets()
+        #expect(!sets.isComplete)
+        #expect(sets.ingest(hpHex("4001aa")) == .init(changed: true, spsChanged: false))
+        #expect(sets.ingest(hpHex("4201bb")) == .init(changed: true, spsChanged: false))
+        #expect(sets.ingest(hpHex("4401 40")) == .init(changed: true, spsChanged: false))
+        #expect(sets.ingest(hpHex("4401 38")) == .init(changed: true, spsChanged: false))
+        #expect(sets.isComplete)
+        #expect(sets.pps.keys.sorted() == [1, 6])
+        #expect(sets.ingest(hpHex("4201bb")) == .init(changed: false, spsChanged: false))
+        #expect(sets.ingest(hpHex("4201cc")) == .init(changed: true, spsChanged: true))
+        #expect(sets.orderedSets == [hpHex("4001aa"), hpHex("4201cc"), hpHex("440140"), hpHex("440138")])
+    }
+
+    @Test func irapTypes() {
+        for t in 0 ... 40 {
+            #expect(HPParameterSets.isIRAP(nalType: t) == (16 ... 21).contains(t))
+        }
+    }
+}
+
+@Suite("Tile groups")
+struct HPTileGroupTests {
+    private func feed(_ tracker: inout HPTileGroupTracker, base: UInt32, count: Int = 4, packets: Int = 5, at t: Double) {
+        for i in 0 ..< count {
+            for _ in 0 ..< packets { tracker.observe(ssrc: base + UInt32(i), at: t) }
+        }
+    }
+
+    @Test func adoptsAfterSettle() {
+        var tracker = HPTileGroupTracker(tileCount: 4)
+        feed(&tracker, base: 100, at: 0)
+        #expect(tracker.evaluate(now: 0.2) == nil)
+        #expect(tracker.evaluate(now: 0.3) == HPTileGroup(base: 100, count: 4))
+        #expect(tracker.tileIndex(for: 102) == 2)
+        #expect(tracker.tileIndex(for: 104) == nil)
+        #expect(tracker.tileIndex(for: 99) == nil)
+    }
+
+    @Test func needsFivePacketsOnEverySSRC() {
+        var tracker = HPTileGroupTracker(tileCount: 4)
+        feed(&tracker, base: 100, count: 3, at: 0)
+        for _ in 0 ..< 4 { tracker.observe(ssrc: 103, at: 0) }
+        #expect(tracker.evaluate(now: 0.5) == nil)
+        tracker.observe(ssrc: 103, at: 0.5)
+        #expect(tracker.evaluate(now: 0.6) == HPTileGroup(base: 100, count: 4))
+    }
+
+    @Test func runMustBeConsecutive() {
+        var tracker = HPTileGroupTracker(tileCount: 4)
+        for s: UInt32 in [100, 101, 103, 104] { for _ in 0 ..< 5 { tracker.observe(ssrc: s, at: 0) } }
+        #expect(tracker.evaluate(now: 1) == nil)
+    }
+
+    @Test func picksGroupWithMostPackets() {
+        var tracker = HPTileGroupTracker(tileCount: 4)
+        feed(&tracker, base: 100, packets: 5, at: 0)
+        feed(&tracker, base: 200, packets: 9, at: 0)
+        #expect(tracker.evaluate(now: 0.4)?.base == 200)
+    }
+
+    @Test func evaluationIsRateLimited() {
+        var tracker = HPTileGroupTracker(tileCount: 4)
+        feed(&tracker, base: 100, count: 3, at: 0)
+        #expect(tracker.evaluate(now: 0.5) == nil)
+        feed(&tracker, base: 103, count: 1, at: 0.51)
+        #expect(tracker.evaluate(now: 0.53) == nil)
+        #expect(tracker.evaluate(now: 0.55) != nil)
+    }
+
+    @Test func replacementWaitsForStallAndBlacklistsOldGroup() {
+        var tracker = HPTileGroupTracker(tileCount: 4)
+        feed(&tracker, base: 100, at: 0)
+        #expect(tracker.evaluate(now: 0.5)?.base == 100)
+        feed(&tracker, base: 200, at: 0.6)
+        #expect(tracker.evaluate(now: 2.0) == nil)
+        tracker.noteDecodedFrame(at: 1.0)
+        #expect(tracker.evaluate(now: 2.9) == nil)
+        #expect(tracker.evaluate(now: 3.1)?.base == 200)
+        #expect(tracker.blacklist == [100, 101, 102, 103])
+        feed(&tracker, base: 100, at: 3.2)
+        #expect(tracker.evaluate(now: 9) == nil)
+        #expect(tracker.current?.base == 200)
+    }
+
+    @Test func reofferAllowsQuickReplacementWithinWindow() {
+        var tracker = HPTileGroupTracker(tileCount: 4)
+        feed(&tracker, base: 100, at: 0)
+        _ = tracker.evaluate(now: 0.5)
+        tracker.noteDecodedFrame(at: 2.0)
+        tracker.noteReoffer(at: 2.0)
+        feed(&tracker, base: 300, at: 2.1)
+        #expect(tracker.evaluate(now: 2.2) == nil)
+        #expect(tracker.evaluate(now: 2.4)?.base == 300)
+    }
+
+    @Test func cooldownBlocksBackToBackAdoptions() {
+        var tracker = HPTileGroupTracker(tileCount: 4)
+        feed(&tracker, base: 100, at: 0)
+        _ = tracker.evaluate(now: 0.5)
+        tracker.noteReoffer(at: 0.6)
+        feed(&tracker, base: 300, at: 0.7)
+        #expect(tracker.evaluate(now: 1.5) == nil)
+        #expect(tracker.evaluate(now: 2.1)?.base == 300)
+    }
+
+    @Test func differingGroupSizeAllowsReplacement() {
+        var tracker = HPTileGroupTracker(tileCount: 2)
+        feed(&tracker, base: 100, count: 2, at: 0)
+        _ = tracker.evaluate(now: 0.5)
+        tracker.noteDecodedFrame(at: 1.0)
+        tracker.tileCount = 4
+        feed(&tracker, base: 400, at: 1.0)
+        #expect(tracker.evaluate(now: 2.1)?.count == 4)
+    }
+
+    @Test func ignoresExcludedSSRCs() {
+        var tracker = HPTileGroupTracker(tileCount: 2, excluded: [101])
+        feed(&tracker, base: 100, count: 2, at: 0)
+        #expect(tracker.evaluate(now: 1) == nil)
+    }
+}
+
+@Suite("Access units")
+struct HPAccessUnitTests {
+    private func assembler() -> HPAccessUnitAssembler {
+        HPAccessUnitAssembler(tileIndexes: [1: 0, 2: 1, 3: 2])
+    }
+
+    private func unit(
+        ssrc: UInt32 = 1, from seq: UInt16, ts: UInt32, donl: UInt16, type: UInt8 = 1, count: Int = 1, at t: Double = 0
+    ) -> [HPRTPPacket] {
+        (0 ..< count).map { i in
+            let s = seq &+ UInt16(i)
+            let payload: [UInt8]
+            if count == 1 {
+                payload = single(type: type, donl: donl)
+            } else {
+                let fu: UInt8 = (i == 0 ? 0x80 : 0) | (i == count - 1 ? 0x40 : 0) | type
+                payload = [0x62, 0x01, fu, UInt8(donl >> 8), UInt8(donl & 0xff), UInt8(i)]
+            }
+            return packet(ssrc: ssrc, seq: s, ts: ts, marker: i == count - 1, payload: payload, at: t)
+        }
+    }
+
+    @Test func completeUnitIsEmittedWhenMarkerArrives() {
+        var a = assembler()
+        for p in unit(from: 10, ts: 1000, donl: 3, count: 3) { a.ingest(p) }
+        let b = a.collect(now: 0)
+        #expect(b.units.count == 1)
+        #expect(b.units[0].nals.count == 1)
+        #expect(b.units[0].donl == 3)
+        #expect(b.units[0].tile == 0)
+        #expect(b.losses.isEmpty)
+    }
+
+    @Test func reorderedPacketsStillComplete() {
+        var a = assembler()
+        let p = unit(from: 10, ts: 1000, donl: 3, count: 3)
+        a.ingest(p[2])
+        a.ingest(p[0])
+        #expect(a.collect(now: 0).units.isEmpty)
+        a.ingest(p[1])
+        #expect(a.collect(now: 0).units.count == 1)
+    }
+
+    @Test func missingPacketIsLostAfterHold() {
+        var a = assembler()
+        let p = unit(from: 20, ts: 2000, donl: 4, count: 3)
+        a.ingest(p[0])
+        a.ingest(p[2])
+        #expect(a.collect(now: 0.05) == HPAccessUnitBatch())
+        let b = a.collect(now: 0.08)
+        #expect(b.units.isEmpty)
+        #expect(b.losses == [HPLossEvent(tile: 0, ssrc: 1, reason: .incompleteUnit)])
+    }
+
+    @Test func gapBeforeInterUnitIsDiscontinuity() {
+        var a = assembler()
+        for p in unit(from: 10, ts: 1000, donl: 1) { a.ingest(p) }
+        #expect(a.collect(now: 0).units.count == 1)
+        for p in unit(from: 12, ts: 2000, donl: 2, at: 1) { a.ingest(p) }
+        #expect(a.collect(now: 1.01).units.isEmpty)
+        let b = a.collect(now: 1.1)
+        #expect(b.losses == [HPLossEvent(tile: 0, ssrc: 1, reason: .discontinuity)])
+    }
+
+    @Test func lateMissingUnitRescuesFollower() {
+        var a = assembler()
+        for p in unit(from: 10, ts: 1000, donl: 1) { a.ingest(p) }
+        _ = a.collect(now: 0)
+        for p in unit(from: 12, ts: 3000, donl: 3, at: 1) { a.ingest(p) }
+        #expect(a.collect(now: 1.01).units.isEmpty)
+        for p in unit(from: 11, ts: 2000, donl: 2, at: 1.02) { a.ingest(p) }
+        let b = a.collect(now: 1.03)
+        #expect(b.units.map(\.donl) == [2, 3])
+    }
+
+    @Test func wholeIRAPAcceptedAcrossGap() {
+        var a = assembler()
+        for p in unit(from: 10, ts: 1000, donl: 1) { a.ingest(p) }
+        _ = a.collect(now: 0)
+        for p in unit(from: 500, ts: 9000, donl: 9, type: 19, count: 3, at: 1) { a.ingest(p) }
+        let b = a.collect(now: 1)
+        #expect(b.units.count == 1)
+        #expect(b.units[0].isIRAP)
+        #expect(b.losses.isEmpty)
+    }
+
+    @Test func irapMissingItsStartIsNotWhole() {
+        var a = assembler()
+        let p = unit(from: 500, ts: 9000, donl: 9, type: 19, count: 3)
+        a.ingest(p[1])
+        a.ingest(p[2])
+        #expect(a.collect(now: 0).units.isEmpty)
+        #expect(a.collect(now: 0.1).losses.count == 1)
+    }
+
+    @Test func unitsAfterLossResynchronise() {
+        var a = assembler()
+        let p = unit(from: 20, ts: 2000, donl: 4, count: 3)
+        a.ingest(p[0])
+        a.ingest(p[2])
+        _ = a.collect(now: 0.1)
+        for q in unit(from: 30, ts: 3000, donl: 5, at: 0.2) { a.ingest(q) }
+        #expect(a.collect(now: 0.2).units.count == 1)
+    }
+
+    @Test func unitsOrderedAcrossTilesByDONLThenTile() {
+        var a = assembler()
+        for p in unit(ssrc: 2, from: 1, ts: 10, donl: 5) { a.ingest(p) }
+        for p in unit(ssrc: 3, from: 1, ts: 10, donl: 5) { a.ingest(p) }
+        for p in unit(ssrc: 1, from: 1, ts: 10, donl: 5) { a.ingest(p) }
+        for p in unit(ssrc: 2, from: 2, ts: 11, donl: 4) { a.ingest(p) }
+        let b = a.collect(now: 0)
+        #expect(b.units.map { [Int($0.donl), $0.tile] } == [[4, 1], [5, 0], [5, 1], [5, 2]])
+    }
+
+    @Test func donlOrderingWrapsAround() {
+        var a = assembler()
+        for p in unit(ssrc: 1, from: 1, ts: 10, donl: 0) { a.ingest(p) }
+        for p in unit(ssrc: 2, from: 1, ts: 10, donl: 65535) { a.ingest(p) }
+        #expect(a.collect(now: 0).units.map(\.donl) == [65535, 0])
+    }
+
+    @Test func unknownSSRCIsIgnored() {
+        var a = assembler()
+        for p in unit(ssrc: 99, from: 1, ts: 10, donl: 1) { a.ingest(p) }
+        #expect(a.collect(now: 1) == HPAccessUnitBatch())
+    }
+}
+
+@Suite("Keyframe policy")
+struct HPKeyframePolicyTests {
+    @Test func rateLimitsPerTile() {
+        var p = HPKeyframePolicy()
+        p.noteVideoPacket(at: 0.5)
+        #expect(p.request(tiles: [0, 1], reason: .incompleteUnit, at: 0.5) == [0, 1])
+        p.noteVideoPacket(at: 0.75)
+        #expect(p.request(tiles: [0], reason: .incompleteUnit, at: 0.75).isEmpty)
+        #expect(p.request(tiles: [0, 2], reason: .incompleteUnit, at: 0.75) == [2])
+        p.noteVideoPacket(at: 1.0)
+        #expect(p.request(tiles: [0, 1], reason: .incompleteUnit, at: 1.0) == [0, 1])
+    }
+
+    @Test func suppressesWhenQuietForOnePointFiveSeconds() {
+        var p = HPKeyframePolicy()
+        #expect(p.request(tiles: [0], reason: .stall, at: 0).isEmpty)
+        p.noteVideoPacket(at: 1)
+        #expect(p.request(tiles: [0], reason: .stall, at: 2.25) == [0])
+        #expect(p.request(tiles: [1], reason: .stall, at: 2.5).isEmpty)
+        #expect(p.isQuiet(at: 2.5))
+        #expect(!p.isQuiet(at: 2.25))
+    }
+
+    @Test func suppressedRequestsDoNotConsumeRateLimit() {
+        var p = HPKeyframePolicy()
+        p.noteVideoPacket(at: 0)
+        #expect(p.request(tiles: [0], reason: .decoderRejected, at: 2).isEmpty)
+        p.noteVideoPacket(at: 2)
+        #expect(p.request(tiles: [0], reason: .decoderRejected, at: 2) == [0])
+    }
+
+    @Test func stallRequestsEveryTileAndRepeats() {
+        var p = HPKeyframePolicy()
+        p.noteVideoPacket(at: 3)
+        #expect(p.pollStall(now: 2.5, lastPicture: 0, tileCount: 4).isEmpty)
+        #expect(p.pollStall(now: 3, lastPicture: 0, tileCount: 4) == [0, 1, 2, 3])
+        p.noteVideoPacket(at: 4)
+        #expect(p.pollStall(now: 4, lastPicture: 0, tileCount: 4).isEmpty)
+        p.noteVideoPacket(at: 4.5)
+        #expect(p.pollStall(now: 4.5, lastPicture: 0, tileCount: 4) == [0, 1, 2, 3])
+    }
+
+    @Test func decoderResetAfterEightSeconds() {
+        var p = HPKeyframePolicy()
+        p.noteVideoPacket(at: 8)
+        #expect(!p.shouldResetDecoder(now: 7.5, lastPicture: 0))
+        #expect(p.shouldResetDecoder(now: 8, lastPicture: 0))
+    }
+}
+
+@Suite("Tile stacking")
+struct HPTileStackingTests {
+    @Test func lastTileClippedAtCanvasHeight() {
+        let slots = HPTileStacking.slots(tileCount: 4, slotHeight: 544, canvasHeight: 2160)
+        #expect(slots.map(\.originY) == [0, 544, 1088, 1632])
+        #expect(slots.map(\.height) == [544, 544, 544, 528])
+    }
+
+    @Test func inferredSlotHeight() {
+        #expect(HPTileStacking.inferredSlotHeight(canvasHeight: 2160, tileCount: 4) == 544)
+        #expect(HPTileStacking.inferredSlotHeight(canvasHeight: 1200, tileCount: 4) == 304)
+    }
+
+    @Test func fullyOffCanvasTileHasZeroHeight() {
+        let slots = HPTileStacking.slots(tileCount: 4, slotHeight: 544, canvasHeight: 1000)
+        #expect(slots.map(\.height) == [544, 456, 0, 0])
+    }
+}
+
+private final class FrameLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var frames: [(tile: Int, format: OSType, width: Int, height: Int, reported: Int)] = []
+    private var problems: [HPDecoderProblem] = []
+
+    func add(_ f: HPDecodedFrame) {
+        lock.lock()
+        frames.append((f.tile, CVPixelBufferGetPixelFormatType(f.pixelBuffer), CVPixelBufferGetWidth(f.pixelBuffer), CVPixelBufferGetHeight(f.pixelBuffer), f.height))
+        lock.unlock()
+    }
+
+    func add(_ p: HPDecoderProblem) {
+        lock.lock()
+        problems.append(p)
+        lock.unlock()
+    }
+
+    var snapshot: (frames: [(tile: Int, format: OSType, width: Int, height: Int, reported: Int)], problems: [HPDecoderProblem]) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (frames, problems)
+    }
+}
+
+private func annexBNALs(_ data: [UInt8]) -> [[UInt8]] {
+    var starts: [(start: Int, payload: Int)] = []
+    var i = 0
+    while i + 3 <= data.count {
+        if data[i] == 0, data[i + 1] == 0, data[i + 2] == 1 {
+            starts.append((i, i + 3))
+            i += 3
+        } else {
+            i += 1
+        }
+    }
+    var out: [[UInt8]] = []
+    for (k, s) in starts.enumerated() {
+        var end = k + 1 < starts.count ? starts[k + 1].start : data.count
+        while end > s.payload, data[end - 1] == 0 { end -= 1 }
+        out.append(Array(data[s.payload ..< end]))
+    }
+    return out
+}
+
+private func encodeHEVC444() throws -> [UInt8]? {
+    let ffmpeg = "/opt/homebrew/bin/ffmpeg"
+    guard FileManager.default.isExecutableFile(atPath: ffmpeg) else { return nil }
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hp-video-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let out = dir.appendingPathComponent("s.hevc")
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: ffmpeg)
+    process.arguments = [
+        "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=10", "-frames:v", "5",
+        "-c:v", "libx265", "-pix_fmt", "yuv444p", "-profile:v", "main444-8",
+        "-x265-params", "log-level=error:bframes=0", out.path,
+    ]
+    process.standardError = FileHandle.nullDevice
+    process.standardOutput = FileHandle.nullDevice
+    try process.run()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else { return nil }
+    return [UInt8](try Data(contentsOf: out))
+}
+
+@Suite("Video decoder")
+struct HPVideoDecoderTests {
+    @Test func decodesGeneratedHEVC444To444f() throws {
+        guard let stream = try encodeHEVC444() else {
+            withKnownIssue("ffmpeg with libx265 unavailable", isIntermittent: true) { Issue.record("skipped") }
+            return
+        }
+        let nals = annexBNALs(stream).map { HPNALUnit(bytes: $0, donl: 0) }
+        let types = nals.map(\.type)
+        #expect(Set(types).isSuperset(of: [32, 33, 34]))
+        let vcl = nals.filter(\.isVCL)
+        #expect(vcl.count == 5)
+        #expect(vcl[0].isIRAP)
+
+        let log = FrameLog()
+        let decoder = HPVideoDecoder(onFrame: { log.add($0) }, onProblem: { log.add($0) })
+        decoder.submit(nals: [vcl[1]], tile: 0)
+        #expect(log.snapshot.frames.isEmpty)
+        #expect(decoder.isWaitingForIRAP)
+
+        for nal in nals { decoder.submit(nals: [nal], tile: 0) }
+        let snap = log.snapshot
+        #expect(snap.problems.isEmpty)
+        #expect(snap.frames.count == 5)
+        #expect(!decoder.isWaitingForIRAP)
+        for f in snap.frames {
+            #expect(f.format == kCVPixelFormatType_444YpCbCr8BiPlanarFullRange)
+            #expect(f.width == 128)
+            #expect(f.height == 96)
+            #expect(f.reported == f.height)
+        }
+    }
+
+    @Test func nonBaseTileIRAPDoesNotStartDecoding() throws {
+        guard let stream = try encodeHEVC444() else { return }
+        let nals = annexBNALs(stream).map { HPNALUnit(bytes: $0, donl: 0) }
+        let log = FrameLog()
+        let decoder = HPVideoDecoder(onFrame: { log.add($0) }, onProblem: { log.add($0) })
+        decoder.submit(nals: nals, tile: 1)
+        #expect(log.snapshot.frames.isEmpty)
+        decoder.submit(nals: nals, tile: 0)
+        #expect(log.snapshot.frames.count == 5)
+        decoder.noteGap()
+        decoder.submit(nals: [nals.filter(\.isVCL)[1]], tile: 0)
+        #expect(log.snapshot.frames.count == 5)
+    }
+
+    @Test func reportsMissingParameterSets() throws {
+        guard let stream = try encodeHEVC444() else { return }
+        let nals = annexBNALs(stream).map { HPNALUnit(bytes: $0, donl: 0) }
+        let log = FrameLog()
+        let decoder = HPVideoDecoder(onFrame: { log.add($0) }, onProblem: { log.add($0) })
+        decoder.submit(nals: nals.filter(\.isVCL), tile: 0)
+        #expect(log.snapshot.problems == [.missingParameterSets(tile: 0)])
+    }
+}
