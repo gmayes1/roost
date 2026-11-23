@@ -238,6 +238,12 @@ struct SessionView: View {
                 model.release(at: model.pointer)
             case .scroll(let dx, let dy):
                 model.scroll(dx: dx, dy: dy)
+            case .zoom(let scale):
+                let layout = DisplayLayout(container: screenSize, remote: model.remoteSize, zoom: zoom, offset: offset, fill: posture == .closed)
+                zoom = min(max(layout.minimumZoom, zoom * scale), 6)
+                let zoomed = layout.with(zoom: zoom)
+                offset = zoomed.clampedOffset(offset)
+                follow(zoomed.with(offset: offset))
             }
         }
     }
@@ -436,7 +442,7 @@ struct SessionView: View {
                 magnifying = true
                 let base = zoomAtGestureStart ?? zoom
                 zoomAtGestureStart = base
-                zoom = min(max(1, base * value.magnification), 6)
+                zoom = min(max(layout.minimumZoom, base * value.magnification), 6)
                 offset = layout.with(zoom: zoom).clampedOffset(offset)
             }
             .onEnded { _ in
@@ -566,6 +572,17 @@ struct DisplayLayout {
     }
 
     var scale: CGFloat { fitScale * zoom }
+
+    /// Zooming out stops when the whole remote screen fits; in fill mode that is below 1.
+    var minimumZoom: CGFloat {
+        guard fill, remote.width > 0, remote.height > 0 else { return 1 }
+        let x = container.width / remote.width, y = container.height / remote.height
+        return min(x, y) / max(x, y)
+    }
+
+    func with(offset: CGSize) -> DisplayLayout {
+        DisplayLayout(container: container, remote: remote, zoom: zoom, offset: offset, fill: fill)
+    }
 
     var displaySize: CGSize { CGSize(width: remote.width * scale, height: remote.height * scale) }
 

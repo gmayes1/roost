@@ -73,6 +73,17 @@ import Testing
         #expect(actions == [.scroll(dx: 0, dy: 2)])
     }
 
+    @Test func spreadingTwoFingersZoomsWithoutScrolling() {
+        var pad = Trackpad()
+        _ = pad.update([T(id: 1, location: CGPoint(x: 100, y: 50)), T(id: 2, location: CGPoint(x: 140, y: 50))], at: 0)
+        let first = pad.update([T(id: 1, location: CGPoint(x: 90, y: 50)), T(id: 2, location: CGPoint(x: 150, y: 50))], at: 0.05)
+        let second = pad.update([T(id: 1, location: CGPoint(x: 80, y: 50)), T(id: 2, location: CGPoint(x: 160, y: 50))], at: 0.1)
+        #expect(first == [.zoom(scale: 60.0 / 40.0)])
+        #expect(second == [.zoom(scale: 80.0 / 60.0)])
+        let end = pad.update([T(id: 1, location: CGPoint(x: 80, y: 50), ended: true), T(id: 2, location: CGPoint(x: 160, y: 50), ended: true)], at: 0.5)
+        #expect(end == [])
+    }
+
     @Test func fingerLiftingMidScrollDoesNotJumpPointer() {
         var pad = Trackpad()
         _ = pad.update([T(id: 1, location: CGPoint(x: 10, y: 100)), T(id: 2, location: CGPoint(x: 40, y: 100))], at: 0)
