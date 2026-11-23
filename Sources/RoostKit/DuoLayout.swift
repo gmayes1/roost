@@ -16,6 +16,10 @@ public enum DuoLayout: Equatable, Sendable {
     case split(screen: CGRect, deck: CGRect)
 
     public static let foldGap: CGFloat = 12
+    /// Height of the deck that isn't trackpad: the key row, its spacing and the bottom margin.
+    public static let deckChrome: CGFloat = 62
+    /// On the outer screen the trackpad keeps this fraction of the height it would have under a fitted screen.
+    public static let closedPadFraction: CGFloat = 0.25
 
     /// - Parameters:
     ///   - posture: the hinge state; `.unknown` when the device reports no hinge.
@@ -44,7 +48,9 @@ public enum DuoLayout: Equatable, Sendable {
         case .closed:
             let aspect = remoteAspect > 0 ? remoteAspect : 16 / 9
             let fitted = (local.width / aspect).rounded()
-            let screenHeight = min(fitted, local.height * 0.45)
+            let fittedDeck = local.height - min(fitted, local.height * 0.45) - foldGap
+            let pad = max(fittedDeck - deckChrome, 0) * closedPadFraction
+            let screenHeight = local.height - foldGap - deckChrome - pad
             let screen = CGRect(x: 0, y: 0, width: local.width, height: screenHeight)
             let deck = CGRect(x: 0, y: screenHeight + foldGap, width: local.width, height: local.height - screenHeight - foldGap)
             return .split(screen: screen, deck: deck)

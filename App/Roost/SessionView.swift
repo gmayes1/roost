@@ -57,7 +57,7 @@ struct SessionView: View {
                 case .split(let screen, let deck):
                     ZStack(alignment: .topLeading) {
                         Color.black
-                        screenCanvas(size: screen.size)
+                        screenCanvas(size: screen.size, fill: posture == .closed)
                             .offset(x: screen.minX, y: screen.minY)
                         deckView(size: deck.size, screenSize: screen.size)
                             .offset(x: deck.minX, y: deck.minY)
@@ -171,13 +171,11 @@ struct SessionView: View {
                     .fill(.white.opacity(0.07))
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .strokeBorder(.white.opacity(0.12), lineWidth: 1)
-                VStack(spacing: 6) {
-                    Image(systemName: "rectangle.and.hand.point.up.left")
-                        .font(.title2)
-                    Text("Tap to click · two fingers to scroll or right-click · tap, then drag")
-                        .font(.caption)
-                        .multilineTextAlignment(.center)
-                }
+                Text("Tap to click · two fingers to scroll or right-click · tap, then drag")
+                    .font(.caption)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
                 .foregroundStyle(.white.opacity(0.35))
                 .padding()
                 .allowsHitTesting(false)
@@ -231,7 +229,7 @@ struct SessionView: View {
             case .move(let dx, let dy):
                 let boost = 1 + min(hypot(dx, dy) / 10, 2.5)
                 model.move(to: CGPoint(x: model.pointer.x + dx * gain * boost, y: model.pointer.y + dy * gain * boost))
-                follow(DisplayLayout(container: screenSize, remote: model.remoteSize, zoom: zoom, offset: offset))
+                follow(DisplayLayout(container: screenSize, remote: model.remoteSize, zoom: zoom, offset: offset, fill: posture == .closed))
             case .click(let right):
                 model.click(at: model.pointer, button: right ? .right : .left)
             case .press:

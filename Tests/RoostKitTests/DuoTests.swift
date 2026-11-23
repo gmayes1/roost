@@ -35,9 +35,11 @@ import Testing
     @Test func closedPutsScreenOnTopAndDeckBelow() {
         let layout = DuoLayout.make(posture: .closed, content: CGRect(x: 0, y: 0, width: 382, height: 644), window: CGSize(width: 466, height: 678), remoteAspect: aspect)
         guard case .split(let screen, let deck) = layout else { Issue.record("expected split"); return }
-        #expect(screen.height == (382 / aspect).rounded())
+        let fittedPad = 644 - (382 / aspect).rounded() - DuoLayout.foldGap - DuoLayout.deckChrome
+        #expect(deck.height - DuoLayout.deckChrome == fittedPad * 0.25)
         #expect(deck.minY == screen.maxY + DuoLayout.foldGap)
         #expect(deck.maxY == 644)
+        #expect(screen.height > (382 / aspect).rounded())
     }
 }
 
