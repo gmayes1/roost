@@ -35,3 +35,23 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         SWIFT_APPROACHABLE_CONCURRENCY: YES
+  RoostDeviceTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - DeviceTests
+    dependencies:
+      - target: Roost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.maderastudios.roost.devicetests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+schemes:
+  Roost:
+    build:
+      targets:
+        Roost: all
+    test:
+      targets:
+        - RoostDeviceTests

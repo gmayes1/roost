@@ -9,20 +9,36 @@
 /* Begin PBXBuildFile section */
 		0C13DD809C01925F7E8655EE /* SessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EFD96BFCE26D89E2F5292BD /* SessionView.swift */; };
 		17CED9B269C921EDB140882A /* MouseGestures.swift in Sources */ = {isa = PBXBuildFile; fileRef = D86123991A96C5E374C88A8E /* MouseGestures.swift */; };
+		3CDC86ADC45711099E28ABB6 /* DecodeProbeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40777E41C01F30A625156988 /* DecodeProbeTests.swift */; };
+		4291BE82855BCD0CD922D282 /* hevc444.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 72FCA4D15752FFE7B056BE6B /* hevc444.mp4 */; };
 		4CC732D4975E948A8E00CBD0 /* MetalSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55BF8CDD473FD2D017920112 /* MetalSurface.swift */; };
 		8EA9093A02AF0BAD00B71E38 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 82525641BE191DC665B63090 /* AppIcon.icon */; };
 		9FE9C0D412100861FA761499 /* HostListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B2B427DAFB357B36DB2AB12 /* HostListView.swift */; };
 		B4A42E07BB81E302704CD78B /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD8C8883737555E2DE7B6C79 /* Keychain.swift */; };
+		C74382A3E3A92C9375264975 /* hevc420.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 487244F6DFBEA6613AF41F8D /* hevc420.mp4 */; };
 		EAE46CF8C08A8EC16963D42B /* RoostKit in Frameworks */ = {isa = PBXBuildFile; productRef = 22DC2C9913EDD4F401A7D812 /* RoostKit */; };
 		ECBAECE90D16FF9CE97B098D /* RoostApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A69F012502EE7C2D556B07F7 /* RoostApp.swift */; };
 		FA00BDB057C8E188BE608743 /* HingeObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8CE65041F285C40A63F1EA5 /* HingeObserver.swift */; };
 		FDE03A188A4337362D842396 /* SessionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E16D942B855407815C7BE3D /* SessionModel.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		495F661C127B2AAAC7972029 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 13589255EB34057BBBF23F9E /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7F5ADA688353B94FA4937F08;
+			remoteInfo = Roost;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		40777E41C01F30A625156988 /* DecodeProbeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecodeProbeTests.swift; sourceTree = "<group>"; };
+		487244F6DFBEA6613AF41F8D /* hevc420.mp4 */ = {isa = PBXFileReference; path = hevc420.mp4; sourceTree = "<group>"; };
 		48D91C8CBF8647B09C73DC25 /* roost */ = {isa = PBXFileReference; lastKnownFileType = folder; name = roost; path = .; sourceTree = SOURCE_ROOT; };
 		55BF8CDD473FD2D017920112 /* MetalSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalSurface.swift; sourceTree = "<group>"; };
 		5EFD96BFCE26D89E2F5292BD /* SessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionView.swift; sourceTree = "<group>"; };
+		72FCA4D15752FFE7B056BE6B /* hevc444.mp4 */ = {isa = PBXFileReference; path = hevc444.mp4; sourceTree = "<group>"; };
 		76764903F0C41339B67FE451 /* Roost.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Roost.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7B2B427DAFB357B36DB2AB12 /* HostListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostListView.swift; sourceTree = "<group>"; };
 		82525641BE191DC665B63090 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
@@ -30,6 +46,7 @@
 		A69F012502EE7C2D556B07F7 /* RoostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoostApp.swift; sourceTree = "<group>"; };
 		A8CE65041F285C40A63F1EA5 /* HingeObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HingeObserver.swift; sourceTree = "<group>"; };
 		D86123991A96C5E374C88A8E /* MouseGestures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MouseGestures.swift; sourceTree = "<group>"; };
+		E7E3E24A4E0565347B4B7E63 /* RoostDeviceTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = RoostDeviceTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		FD8C8883737555E2DE7B6C79 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -49,6 +66,7 @@
 			isa = PBXGroup;
 			children = (
 				76764903F0C41339B67FE451 /* Roost.app */,
+				E7E3E24A4E0565347B4B7E63 /* RoostDeviceTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -64,10 +82,29 @@
 		79EDDC42C02814046DF8FA9D = {
 			isa = PBXGroup;
 			children = (
+				B9FE063F28CF7923734D8A7B /* DeviceTests */,
 				5BD08FA4AD865ADBD2EB4B47 /* Packages */,
 				D4D9A52C69B0FB9679327FDA /* Roost */,
 				3D8301237CD261C84483E298 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		9BA609BB4B8DDEE68EFC9F6D /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				487244F6DFBEA6613AF41F8D /* hevc420.mp4 */,
+				72FCA4D15752FFE7B056BE6B /* hevc444.mp4 */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		B9FE063F28CF7923734D8A7B /* DeviceTests */ = {
+			isa = PBXGroup;
+			children = (
+				40777E41C01F30A625156988 /* DecodeProbeTests.swift */,
+				9BA609BB4B8DDEE68EFC9F6D /* Resources */,
+			);
+			path = DeviceTests;
 			sourceTree = "<group>";
 		};
 		D4D9A52C69B0FB9679327FDA /* Roost */ = {
@@ -110,6 +147,25 @@
 			productReference = 76764903F0C41339B67FE451 /* Roost.app */;
 			productType = "com.apple.product-type.application";
 		};
+		BA291F2F9A488FC631A8EF85 /* RoostDeviceTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 97763075484667C6BD2318CC /* Build configuration list for PBXNativeTarget "RoostDeviceTests" */;
+			buildPhases = (
+				16822A967FBC1B68D83F258C /* Sources */,
+				905E605DA0972857F8A5B1B9 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				13E9182CC87C0123E370B637 /* PBXTargetDependency */,
+			);
+			name = RoostDeviceTests;
+			packageProductDependencies = (
+			);
+			productName = RoostDeviceTests;
+			productReference = E7E3E24A4E0565347B4B7E63 /* RoostDeviceTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -120,6 +176,10 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					7F5ADA688353B94FA4937F08 = {
+						DevelopmentTeam = A6D5H8NV7F;
+						ProvisioningStyle = Automatic;
+					};
+					BA291F2F9A488FC631A8EF85 = {
 						DevelopmentTeam = A6D5H8NV7F;
 						ProvisioningStyle = Automatic;
 					};
@@ -143,11 +203,21 @@
 			projectRoot = "";
 			targets = (
 				7F5ADA688353B94FA4937F08 /* Roost */,
+				BA291F2F9A488FC631A8EF85 /* RoostDeviceTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		905E605DA0972857F8A5B1B9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C74382A3E3A92C9375264975 /* hevc420.mp4 in Resources */,
+				4291BE82855BCD0CD922D282 /* hevc444.mp4 in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		EF880DD7DED9929617A71516 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -159,6 +229,14 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		16822A967FBC1B68D83F258C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3CDC86ADC45711099E28ABB6 /* DecodeProbeTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		7126D3B01D445DED1D731163 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -175,6 +253,14 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		13E9182CC87C0123E370B637 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7F5ADA688353B94FA4937F08 /* Roost */;
+			targetProxy = 495F661C127B2AAAC7972029 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		032BB7497332F8EDBB7587BB /* Debug */ = {
@@ -268,6 +354,24 @@
 			};
 			name = Release;
 		};
+		765FB0DCD3CFD513A80351E7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.maderastudios.roost.devicetests;
+				SDKROOT = iphoneos;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Roost.app/Roost";
+			};
+			name = Debug;
+		};
 		9D94EA17B4A8A5426105B40C /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -326,6 +430,24 @@
 			};
 			name = Release;
 		};
+		BCE6A63F906E6F499FCDEAAC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.maderastudios.roost.devicetests;
+				SDKROOT = iphoneos;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Roost.app/Roost";
+			};
+			name = Release;
+		};
 		D6D804210941AC585D9F04F7 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -369,6 +491,15 @@
 			buildConfigurations = (
 				032BB7497332F8EDBB7587BB /* Debug */,
 				9D94EA17B4A8A5426105B40C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		97763075484667C6BD2318CC /* Build configuration list for PBXNativeTarget "RoostDeviceTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				765FB0DCD3CFD513A80351E7 /* Debug */,
+				BCE6A63F906E6F499FCDEAAC /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
