@@ -222,3 +222,58 @@ extension BigUInt {
         return BigUInt(limbs: remainder)
     }
 }
+
+extension BigUInt {
+    static func + (lhs: BigUInt, rhs: BigUInt) -> BigUInt {
+        let count = max(lhs.limbs.count, rhs.limbs.count)
+        var out = [UInt64](repeating: 0, count: count + 1)
+        var carry: UInt64 = 0
+        for i in 0..<count {
+            let a = i < lhs.limbs.count ? lhs.limbs[i] : 0
+            let b = i < rhs.limbs.count ? rhs.limbs[i] : 0
+            let (s1, o1) = a.addingReportingOverflow(b)
+            let (s2, o2) = s1.addingReportingOverflow(carry)
+            out[i] = s2
+            carry = (o1 ? 1 : 0) + (o2 ? 1 : 0)
+        }
+        out[count] = carry
+        return BigUInt(limbs: out)
+    }
+
+    /// `lhs - rhs`, which must not be negative.
+    static func - (lhs: BigUInt, rhs: BigUInt) -> BigUInt {
+        precondition(!(lhs < rhs), "BigUInt subtraction underflow")
+        var out = lhs.limbs
+        var borrow: UInt64 = 0
+        for i in out.indices {
+            let b = i < rhs.limbs.count ? rhs.limbs[i] : 0
+            let (d1, o1) = out[i].subtractingReportingOverflow(b)
+            let (d2, o2) = d1.subtractingReportingOverflow(borrow)
+            out[i] = d2
+            borrow = (o1 ? 1 : 0) + (o2 ? 1 : 0)
+        }
+        return BigUInt(limbs: out)
+    }
+
+    static func * (lhs: BigUInt, rhs: BigUInt) -> BigUInt {
+        var out = [UInt64](repeating: 0, count: lhs.limbs.count + rhs.limbs.count)
+        for i in lhs.limbs.indices {
+            var carry: UInt64 = 0
+            let a = lhs.limbs[i]
+            guard a != 0 else { continue }
+            for j in rhs.limbs.indices {
+                let (hi, lo) = a.multipliedFullWidth(by: rhs.limbs[j])
+                let (s1, c1) = lo.addingReportingOverflow(out[i + j])
+                let (s2, c2) = s1.addingReportingOverflow(carry)
+                out[i + j] = s2
+                carry = hi &+ (c1 ? 1 : 0) &+ (c2 ? 1 : 0)
+            }
+            out[i + rhs.limbs.count] = carry
+        }
+        return BigUInt(limbs: out)
+    }
+
+    static func % (lhs: BigUInt, rhs: BigUInt) -> BigUInt {
+        lhs < rhs ? lhs : reduce(lhs, modulus: rhs)
+    }
+}
