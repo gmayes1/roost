@@ -20,6 +20,7 @@ struct SessionView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var model: SessionModel
 
     @State private var mode: Mode = .control
@@ -91,6 +92,9 @@ struct SessionView: View {
                     model.restoreDesktop()
                 }
             }
+            .onChange(of: scenePhase) {
+                model.sceneChanged(scenePhase)
+            }
             .onChange(of: model.canResize) {
                 if isDisplayMode, fillSize != .zero {
                     model.matchDesktop(aspect: fillSize.width / max(fillSize.height, 1))
@@ -128,8 +132,10 @@ struct SessionView: View {
                     fallbackCursor(layout)
                 }
             }
-            if model.phase == .connecting {
-                ProgressView("Connecting to \(model.title)…")
+            if model.phase == .connecting || model.phase == .reconnecting {
+                ProgressView(model.phase == .reconnecting ? "Reconnecting…" : "Connecting to \(model.title)…")
+                    .padding()
+                    .background(.black.opacity(0.6), in: .rect(cornerRadius: 14))
                     .tint(.white)
                     .foregroundStyle(.white)
             }

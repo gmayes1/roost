@@ -2,6 +2,7 @@ import CoreGraphics
 import Observation
 import RoostKit
 import SwiftUI
+import UIKit
 
 struct SessionError: Identifiable {
     let id = UUID()
@@ -14,6 +15,7 @@ final class SessionModel: Identifiable {
     enum Phase: Equatable {
         case connecting
         case connected
+        case reconnecting
         case disconnected
     }
 
@@ -40,6 +42,11 @@ final class SessionModel: Identifiable {
     @ObservationIgnored private var listener: Task<Void, Never>?
     @ObservationIgnored private var inputQueue: [@Sendable (RFBSession) async -> Void] = []
     @ObservationIgnored private var draining = false
+    @ObservationIgnored private var everConnected = false
+    @ObservationIgnored private var userClosed = false
+    @ObservationIgnored private var isActive = true
+    @ObservationIgnored private var attempts = 0
+    @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     init(title: String, address: String, port: UInt16, username: String, password: String) {
         self.title = title
@@ -56,13 +63,24 @@ final class SessionModel: Identifiable {
             fail("This iPhone doesn't support Metal 4, which Roost uses to draw the Mac's screen.")
             return
         }
-        let session = RFBSession(host: address, port: port, credentials: RFBCredentials(username: username, password: password))
+        open()
+    }
+
+    private func open() {
+        canResize = false
+        let restore = originalSize.map { (width: Int($0.width), height: Int($0.height)) }
+        let session = RFBSession(
+            host: address, port: port,
+            credentials: RFBCredentials(username: username, password: password),
+            originalSize: restore
+        )
         self.session = session
+        listener?.cancel()
         listener = Task { [weak self] in
             do {
                 try await session.start()
             } catch {
-                self?.fail(error.localizedDescription)
+                self?.connectionLost(error.localizedDescription)
                 return
             }
             for await event in session.events {
@@ -73,11 +91,77 @@ final class SessionModel: Identifiable {
     }
 
     func disconnect() {
+        userClosed = true
         listener?.cancel()
         let session = session
         self.session = nil
         phase = .disconnected
         Task { await session?.stop() }
+        endBackgroundTask()
+    }
+
+    // MARK: Staying signed in
+
+    /// The first connection failing is reported; later drops retry quietly, and wait for the app to be active.
+    private func connectionLost(_ reason: String) {
+        session = nil
+        guard !userClosed else { return }
+        guard everConnected else {
+            fail(reason)
+            return
+        }
+        phase = .reconnecting
+        guard isActive else { return }
+        guard attempts < 3 else {
+            fail(reason)
+            return
+        }
+        attempts += 1
+        let delay = Double(attempts)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, self.isActive, !self.userClosed, self.session == nil else { return }
+            self.open()
+        }
+    }
+
+    func sceneChanged(_ scene: ScenePhase) {
+        switch scene {
+        case .background:
+            isActive = false
+            guard session != nil, backgroundTask == .invalid else { return }
+            backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Keep Mac session") { [weak self] in
+                self?.suspend()
+            }
+        case .active:
+            isActive = true
+            endBackgroundTask()
+            if session == nil, everConnected, !userClosed {
+                attempts = 0
+                phase = .reconnecting
+                open()
+            }
+        default:
+            break
+        }
+    }
+
+    /// Background time is running out: close cleanly, restoring the Mac's resolution, and reconnect on return.
+    private func suspend() {
+        let session = session
+        self.session = nil
+        listener?.cancel()
+        phase = .reconnecting
+        Task { [weak self] in
+            await session?.stop()
+            self?.endBackgroundTask()
+        }
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
     }
 
     private func handle(_ event: RFBEvent) {
@@ -87,10 +171,12 @@ final class SessionModel: Identifiable {
         case .resizeRefused:
             canResize = false
         case .connected(let name, let width, let height):
-            originalSize = CGSize(width: width, height: height)
+            if originalSize == nil { originalSize = CGSize(width: width, height: height) }
             remoteName = name
             remoteSize = CGSize(width: width, height: height)
-            pointer = CGPoint(x: width / 2, y: height / 2)
+            if !everConnected { pointer = CGPoint(x: width / 2, y: height / 2) }
+            everConnected = true
+            attempts = 0
             phase = .connected
         case .update(let update):
             display?.apply(update)
@@ -106,8 +192,7 @@ final class SessionModel: Identifiable {
         case .bell:
             break
         case .disconnected(let reason):
-            if let reason, phase != .disconnected { fail(reason) }
-            phase = .disconnected
+            if let reason { connectionLost(reason) }
         }
     }
 

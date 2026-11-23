@@ -98,9 +98,11 @@ public actor RFBSession {
     private var needsFullUpload = true
     private var loop: Task<Void, Never>?
 
-    public init(host: String, port: UInt16, credentials: RFBCredentials) {
+    /// - Parameter originalSize: the screen size to restore on `stop()`, when an earlier session already resized it.
+    public init(host: String, port: UInt16, credentials: RFBCredentials, originalSize: (width: Int, height: Int)? = nil) {
         transport = Transport(host: host, port: port)
         self.credentials = credentials
+        self.originalSize = originalSize.map { ($0.width, $0.height) }
         (events, continuation) = AsyncStream.makeStream(bufferingPolicy: .unbounded)
     }
 
@@ -116,7 +118,8 @@ public actor RFBSession {
     }
 
     public func stop() async {
-        if let original = originalSize, let requested = requestedSize, requested != original {
+        if let original = originalSize, resizableScreen != nil,
+           framebuffer.width != original.0 || framebuffer.height != original.1 {
             await sendDesktopSize(width: original.0, height: original.1)
         }
         loop?.cancel()
@@ -286,7 +289,7 @@ public actor RFBSession {
                 }
                 if resizableScreen == nil, let first = screens.first {
                     resizableScreen = first
-                    originalSize = (w, h)
+                    if originalSize == nil { originalSize = (w, h) }
                     continuation.yield(.resizeSupported)
                 }
                 if w != framebuffer.width || h != framebuffer.height {
@@ -401,13 +404,15 @@ public actor RFBSession {
     public func requestDesktopSize(width: Int, height: Int) async {
         guard resizableScreen != nil else { return }
         if let requested = requestedSize, requested == (width, height) { return }
+        if framebuffer.width == width, framebuffer.height == height { return }
         requestedSize = (width, height)
         await sendDesktopSize(width: width, height: height)
     }
 
     /// Restores the size the server had when the session started.
     public func restoreDesktopSize() async {
-        guard let original = originalSize, let requested = requestedSize, requested != original else { return }
+        guard let original = originalSize, resizableScreen != nil,
+              framebuffer.width != original.0 || framebuffer.height != original.1 else { return }
         requestedSize = original
         await sendDesktopSize(width: original.0, height: original.1)
     }
