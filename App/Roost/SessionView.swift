@@ -34,7 +34,7 @@ struct SessionView: View {
     @FocusState private var focus: Focus?
 
     private enum Focus: Hashable { case canvas, keyboard }
-    private static let sentinel = " "
+    private static let sentinel = String(repeating: " ", count: 16)
 
     var body: some View {
         NavigationStack {
@@ -56,6 +56,7 @@ struct SessionView: View {
                             .foregroundStyle(.white)
                     }
                 }
+                .clipped()
                 .contentShape(.rect)
                 .gesture(primaryGesture(layout))
                 .simultaneousGesture(magnifyGesture(layout))
@@ -72,7 +73,7 @@ struct SessionView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { sessionToolbar }
             .toolbarVisibility(.hidden, for: .statusBar)
-            .alert("Can't Connect", item: $model.error) { _ in
+            .alert(model.error?.title ?? "Can't Connect", item: $model.error) { _ in
                 Button("OK") { close() }
             } message: { error in
                 Text(error.message)
@@ -272,30 +273,24 @@ struct SessionView: View {
     // MARK: Keyboard
 
     private var keyboardField: some View {
-        TextField("", text: $keyboardText, axis: .vertical)
+        TextField("", text: $keyboardText)
             .focused($focus, equals: .keyboard)
+            .submitLabel(.return)
+            .onSubmit {
+                model.tap(Keysym.returnKey, modifiers: takeStickyModifiers())
+                focus = .keyboard
+            }
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .keyboardType(.asciiCapable)
             .frame(width: 1, height: 1)
             .opacity(0.01)
             .accessibilityHidden(true)
-            .onChange(of: keyboardText) { _, newValue in
-                guard newValue != Self.sentinel else { return }
-                if newValue.isEmpty {
-                    model.tap(Keysym.backspace, modifiers: takeStickyModifiers())
-                } else {
-                    let typed = newValue.hasPrefix(Self.sentinel) ? String(newValue.dropFirst()) : newValue
-                    let modifiers = takeStickyModifiers()
-                    for character in typed {
-                        if character == "\n" {
-                            model.tap(Keysym.returnKey, modifiers: modifiers)
-                        } else {
-                            model.type(String(character), modifiers: modifiers)
-                        }
-                    }
+            .onChange(of: keyboardText) { oldValue, newValue in
+                sendKeyboardDiff(from: oldValue, to: newValue)
+                if newValue.count < 4 || newValue.count > 400 {
+                    keyboardText = Self.sentinel
                 }
-                keyboardText = Self.sentinel
             }
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
@@ -312,6 +307,25 @@ struct SessionView: View {
                     keyButton("→") { model.tap(Keysym.right, modifiers: takeStickyModifiers()) }
                 }
             }
+    }
+
+    private func sendKeyboardDiff(from old: String, to new: String) {
+        let shared = zip(old, new).prefix { $0 == $1 }.count
+        let removed = old.count - shared
+        let inserted = new.dropFirst(shared)
+        guard removed > 0 || !inserted.isEmpty else { return }
+        if new == Self.sentinel, old.count < 4 || old.count > 400 { return }
+        let modifiers = takeStickyModifiers()
+        for _ in 0..<removed {
+            model.tap(Keysym.backspace, modifiers: modifiers)
+        }
+        for character in inserted {
+            if character == "\n" {
+                model.tap(Keysym.returnKey, modifiers: modifiers)
+            } else {
+                model.type(String(character), modifiers: modifiers)
+            }
+        }
     }
 
     private func keyButton(_ title: String, action: @escaping () -> Void) -> some View {
@@ -335,6 +349,7 @@ struct SessionView: View {
     }
 
     private func handleHardwareKey(_ press: KeyPress) -> KeyPress.Result {
+        guard focus != .keyboard else { return .ignored }
         var modifiers: [UInt32] = []
         if press.modifiers.contains(.command) { modifiers.append(Keysym.command) }
         if press.modifiers.contains(.option) { modifiers.append(Keysym.option) }

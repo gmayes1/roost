@@ -38,10 +38,8 @@ actor Transport {
                 switch state {
                 case .ready:
                     once.run { continuation.resume() }
-                case .failed(let error):
-                    once.run { continuation.resume(throwing: Failure.connectionFailed(error.localizedDescription)) }
-                case .waiting(let error):
-                    once.run { continuation.resume(throwing: Failure.connectionFailed(error.localizedDescription)) }
+                case .failed(let error), .waiting(let error):
+                    once.run { continuation.resume(throwing: Failure.connectionFailed(Transport.describe(error))) }
                 case .cancelled:
                     once.run { continuation.resume(throwing: Failure.closed) }
                 default:
@@ -49,6 +47,19 @@ actor Transport {
                 }
             }
             connection.start(queue: .global(qos: .userInitiated))
+        }
+    }
+
+    nonisolated static func describe(_ error: NWError) -> String {
+        switch error {
+        case .posix(.ECONNREFUSED):
+            "The Mac refused the connection. Check that Screen Sharing is on and the port is right."
+        case .posix(.ETIMEDOUT), .posix(.EHOSTUNREACH), .posix(.ENETUNREACH), .posix(.EHOSTDOWN):
+            "Can't reach the Mac. Check that it's awake and that Tailscale is connected on this iPhone."
+        case .dns:
+            "Can't find that address. Check the Mac's name, and that Tailscale is connected on this iPhone."
+        default:
+            error.localizedDescription
         }
     }
 

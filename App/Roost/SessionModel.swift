@@ -5,6 +5,7 @@ import SwiftUI
 
 struct SessionError: Identifiable {
     let id = UUID()
+    let title: String
     let message: String
 }
 
@@ -93,8 +94,9 @@ final class SessionModel: Identifiable {
     }
 
     private func fail(_ message: String) {
+        let title = phase == .connected ? "Disconnected" : "Can't Connect"
         phase = .disconnected
-        error = SessionError(message: message)
+        error = SessionError(title: title, message: message)
     }
 
     // MARK: Input, delivered in order
