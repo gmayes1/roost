@@ -1,18 +1,24 @@
 import Metal
 import QuartzCore
-import RoostKit
 
 /// Keeps the remote screen in a GPU texture, uploads only changed regions, and draws it with Metal 4.
-final class RemoteDisplay {
-    struct Placement: Equatable {
-        var screen: CGRect
-        var cursor: CGRect?
-        var nearest: Bool
+@MainActor
+public final class RemoteDisplay {
+    public struct Placement: Equatable {
+        public var screen: CGRect
+        public var cursor: CGRect?
+        public var nearest: Bool
+
+        public init(screen: CGRect, cursor: CGRect?, nearest: Bool) {
+            self.screen = screen
+            self.cursor = cursor
+            self.nearest = nearest
+        }
     }
 
-    enum Failure: Error { case setup(String) }
+    public enum Failure: Error { case setup(String) }
 
-    let device: MTLDevice
+    public let device: MTLDevice
     private let queue: MTL4CommandQueue
     private let allocator: MTL4CommandAllocator
     private let commandBuffer: MTL4CommandBuffer
@@ -30,7 +36,7 @@ final class RemoteDisplay {
 
     private static let uniformStride = 256
 
-    init() throws {
+    public init() throws {
         guard let device = MTLCreateSystemDefaultDevice(),
               let queue = device.makeMTL4CommandQueue(),
               let allocator = device.makeCommandAllocator(),
@@ -52,7 +58,7 @@ final class RemoteDisplay {
         screenTable = try device.makeArgumentTable(descriptor: tableDescriptor)
         cursorTable = try device.makeArgumentTable(descriptor: tableDescriptor)
 
-        guard let library = device.makeDefaultLibrary() else { throw Failure.setup("Missing Metal library.") }
+        guard let library = try? device.makeDefaultLibrary(bundle: .module) else { throw Failure.setup("Missing Metal library.") }
         let compiler = try device.makeCompiler(descriptor: MTL4CompilerDescriptor())
         let vertex = MTL4LibraryFunctionDescriptor()
         vertex.name = "quadVertex"
@@ -85,7 +91,7 @@ final class RemoteDisplay {
         queue.addResidencySet(residency)
     }
 
-    func attach(_ layer: CAMetalLayer) {
+    public func attach(_ layer: CAMetalLayer) {
         layer.device = device
         layer.pixelFormat = .bgra8Unorm
         layer.framebufferOnly = true
@@ -94,11 +100,11 @@ final class RemoteDisplay {
         queue.addResidencySet(layer.residencySet)
     }
 
-    var hasScreen: Bool { screenTexture != nil }
+    public var hasScreen: Bool { screenTexture != nil }
 
     // MARK: Uploads
 
-    func apply(_ update: FrameUpdate) {
+    public func apply(_ update: FrameUpdate) {
         waitForGPU()
         if screenTexture?.width != update.width || screenTexture?.height != update.height {
             screenTexture = makeTexture(width: update.width, height: update.height, replacing: screenTexture)
@@ -116,7 +122,7 @@ final class RemoteDisplay {
         }
     }
 
-    func setCursor(_ cursor: RemoteCursor?) {
+    public func setCursor(_ cursor: RemoteCursor?) {
         waitForGPU()
         guard let cursor else {
             cursorTexture = makeTexture(width: 0, height: 0, replacing: cursorTexture)
@@ -156,30 +162,52 @@ final class RemoteDisplay {
 
     // MARK: Drawing
 
-    func draw(in layer: CAMetalLayer, placement: Placement) {
-        guard let screen = screenTexture, layer.drawableSize.width > 0, layer.drawableSize.height > 0,
+    public func draw(in layer: CAMetalLayer, placement: Placement) {
+        guard screenTexture != nil, layer.drawableSize.width > 0, layer.drawableSize.height > 0,
               let drawable = layer.nextDrawable() else { return }
+        encodeFrame(into: drawable.texture, scale: layer.contentsScale, placement: placement)
+        queue.waitForDrawable(drawable)
+        queue.commit([commandBuffer])
+        submitted += 1
+        queue.signalEvent(frameEvent, value: submitted)
+        queue.signalDrawable(drawable)
+        drawable.present()
+    }
+
+    /// Renders one frame into `target` and waits for the GPU. Used to verify drawing without a display.
+    public func render(into target: MTLTexture, scale: CGFloat, placement: Placement) {
+        residency.addAllocation(target)
+        residency.commit()
+        encodeFrame(into: target, scale: scale, placement: placement)
+        queue.commit([commandBuffer])
+        submitted += 1
+        queue.signalEvent(frameEvent, value: submitted)
+        waitForGPU()
+        residency.removeAllocation(target)
+        residency.commit()
+    }
+
+    private func encodeFrame(into target: MTLTexture, scale: CGFloat, placement: Placement) {
         waitForGPU()
         allocator.reset()
-
-        let scale = layer.contentsScale
-        let viewport = SIMD2<Float>(Float(layer.drawableSize.width), Float(layer.drawableSize.height))
+        let viewport = SIMD2<Float>(Float(target.width), Float(target.height))
         writeUniforms(slot: 0, rect: placement.screen, scale: scale, viewport: viewport, nearest: placement.nearest)
 
         commandBuffer.beginCommandBuffer(allocator: allocator)
         let pass = MTL4RenderPassDescriptor()
-        pass.colorAttachments[0].texture = drawable.texture
+        pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         pass.colorAttachments[0].storeAction = .store
 
         if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) {
-            screenTable.setAddress(uniforms.gpuAddress, index: 0)
-            screenTable.setTexture(screen.gpuResourceID, index: 0)
-            encoder.setRenderPipelineState(opaquePipeline)
-            encoder.setArgumentTable(screenTable, stages: [.vertex, .fragment])
-            encoder.drawPrimitives(primitiveType: .triangleStrip, vertexStart: 0, vertexCount: 4)
-
+            if let screen = screenTexture {
+                screenTable.setAddress(uniforms.gpuAddress, index: 0)
+                screenTable.setTexture(screen.gpuResourceID, index: 0)
+                encoder.setRenderPipelineState(opaquePipeline)
+                encoder.setArgumentTable(screenTable, stages: [.vertex, .fragment])
+                encoder.drawPrimitives(primitiveType: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            }
             if let cursor = cursorTexture, let rect = placement.cursor {
                 writeUniforms(slot: 1, rect: rect, scale: scale, viewport: viewport, nearest: true)
                 cursorTable.setAddress(uniforms.gpuAddress + UInt64(Self.uniformStride), index: 0)
@@ -191,13 +219,6 @@ final class RemoteDisplay {
             encoder.endEncoding()
         }
         commandBuffer.endCommandBuffer()
-
-        queue.waitForDrawable(drawable)
-        queue.commit([commandBuffer])
-        submitted += 1
-        queue.signalEvent(frameEvent, value: submitted)
-        queue.signalDrawable(drawable)
-        drawable.present()
     }
 
     private func writeUniforms(slot: Int, rect: CGRect, scale: CGFloat, viewport: SIMD2<Float>, nearest: Bool) {

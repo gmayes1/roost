@@ -141,6 +141,7 @@ def handle(conn):
         elif t == 3:
             incremental = recv(conn, 9)[0]
             if not incremental or updates == 0:
+                print("FULL REQUEST", flush=True)
                 z = compressor.compress(bytes(zrle_payload())) + compressor.flush(zlib.Z_SYNC_FLUSH)
                 cur_w, cur_h = 4, 4
                 cursor_px = bytes([0, 0, 0, 0]) * (cur_w * cur_h)
@@ -159,6 +160,12 @@ def handle(conn):
                 msg += struct.pack(">HHHHi", 400, 40, 160, 80, 1) + struct.pack(">HH", 40, 40)
                 conn.sendall(msg)
                 updates += 1
+            elif updates == 2:
+                conn.sendall(struct.pack(">BxH", 0, 1) + struct.pack(">HHHHi", 0, 0, W, H, -223))
+                print("SENT DESKTOPSIZE", flush=True)
+                updates += 1
+            else:
+                print("INCREMENTAL AFTER RESIZE", flush=True)
         elif t == 4:
             down, key = struct.unpack(">B2xI", recv(conn, 7))
             print("KEY", "down" if down else "up", hex(key), flush=True)

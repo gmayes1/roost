@@ -166,6 +166,10 @@ final class SessionModel: Identifiable {
         send { await $0.tap(keysym, modifiers: modifiers) }
     }
 
+    func refresh() {
+        send { await $0.refresh() }
+    }
+
     func sendClipboard(_ text: String) {
         send { await $0.sendClipboard(text) }
     }

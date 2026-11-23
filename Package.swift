@@ -8,7 +8,7 @@ let package = Package(
         .library(name: "RoostKit", targets: ["RoostKit"]),
     ],
     targets: [
-        .target(name: "RoostKit"),
+        .target(name: "RoostKit", resources: [.process("Display.metal")]),
         .testTarget(name: "RoostKitTests", dependencies: ["RoostKit"]),
     ]
 )

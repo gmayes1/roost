@@ -193,8 +193,8 @@ public actor RFBSession {
             while !Task.isCancelled {
                 switch try await transport.readUInt8() {
                 case 0:
-                    try await readFramebufferUpdate()
-                    try await requestUpdate(incremental: true)
+                    let resized = try await readFramebufferUpdate()
+                    try await requestUpdate(incremental: !resized)
                 case 1:
                     _ = try await transport.read(3)
                     let colors = Int(try await transport.readUInt16())
@@ -218,10 +218,12 @@ public actor RFBSession {
         }
     }
 
-    private func readFramebufferUpdate() async throws {
+    /// Returns true when the update resized the screen, so the caller can ask for the whole new screen.
+    private func readFramebufferUpdate() async throws -> Bool {
         _ = try await transport.readUInt8()
         let count = Int(try await transport.readUInt16())
         var changed: [(Int, Int, Int, Int)] = []
+        var resized = false
         for _ in 0..<count {
             let x = Int(try await transport.readUInt16())
             let y = Int(try await transport.readUInt16())
@@ -250,6 +252,7 @@ public actor RFBSession {
             case .desktopSize:
                 framebuffer.resize(width: w, height: h)
                 needsFullUpload = true
+                resized = true
             }
         }
         let width = framebuffer.width, height = framebuffer.height
@@ -264,6 +267,7 @@ public actor RFBSession {
             }
             continuation.yield(.update(FrameUpdate(width: width, height: height, rects: rects)))
         }
+        return resized
     }
 
     static func cursor(pixels: [UInt8], mask: [UInt8], w: Int, h: Int, hotspot: CGPoint) -> RemoteCursor? {
@@ -350,6 +354,11 @@ public actor RFBSession {
             let shift = Keysym.needsShift(scalar) && !modifiers.contains(Keysym.shift)
             await tap(Keysym.character(scalar), modifiers: modifiers + (shift ? [Keysym.shift] : []))
         }
+    }
+
+    /// Asks the server to resend the whole screen.
+    public func refresh() async {
+        try? await requestUpdate(incremental: false)
     }
 
     public func sendClipboard(_ text: String) async {

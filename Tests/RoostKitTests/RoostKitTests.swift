@@ -120,6 +120,36 @@ struct TestServerTests {
         await session.stop()
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func resizeTriggersFullRefresh() async throws {
+        let session = RFBSession(host: "127.0.0.1", port: 5999, credentials: try loadCredentials())
+        try await session.start()
+        var mirror: [UInt8] = []
+        var width = 0
+        var updates = 0
+        for await event in session.events {
+            guard case .update(let update) = event else { continue }
+            if update.width != width || mirror.isEmpty {
+                width = update.width
+                mirror = [UInt8](repeating: 0, count: update.width * update.height * 4)
+            }
+            for rect in update.rects {
+                for row in 0..<rect.height {
+                    let src = row * rect.width * 4
+                    let dst = ((rect.y + row) * width + rect.x) * 4
+                    mirror.replaceSubrange(dst..<(dst + rect.width * 4), with: rect.pixels[src..<(src + rect.width * 4)])
+                }
+            }
+            updates += 1
+            if updates == 4 { break }
+        }
+        func px(_ x: Int, _ y: Int) -> [UInt8] { Array(mirror[((y * 640 + x) * 4)..<((y * 640 + x) * 4 + 3)]) }
+        #expect(updates == 4)
+        #expect(px(50, 50) == [0x20, 0x40, 0xE0])
+        #expect(px(10, 395) == [0x30, 0x30, 0x30])
+        await session.stop()
+    }
+
     @Test func rejectsWrongPassword() async throws {
         let session = RFBSession(host: "127.0.0.1", port: 5999,
                                  credentials: RFBCredentials(username: "roost-test", password: "wrong"))

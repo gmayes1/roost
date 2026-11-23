@@ -271,6 +271,9 @@ struct SessionView: View {
         }
 
         ToolbarOverflowMenu {
+            Button("Refresh Screen", systemImage: "arrow.clockwise") {
+                model.refresh()
+            }
             Button("Reset Zoom", systemImage: "arrow.down.right.and.arrow.up.left") {
                 withAnimation(.snappy) {
                     zoom = 1
