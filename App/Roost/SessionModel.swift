@@ -1,0 +1,159 @@
+import CoreGraphics
+import Observation
+import RoostKit
+import SwiftUI
+
+struct SessionError: Identifiable {
+    let id = UUID()
+    let message: String
+}
+
+@Observable
+final class SessionModel: Identifiable {
+    enum Phase: Equatable {
+        case connecting
+        case connected
+        case disconnected
+    }
+
+    let id = UUID()
+    let title: String
+    private(set) var phase: Phase = .connecting
+    private(set) var frame: CGImage?
+    private(set) var cursor: RemoteCursor?
+    private(set) var remoteSize = CGSize(width: 1, height: 1)
+    private(set) var remoteName = ""
+    private(set) var remoteClipboard: String?
+    var pointer = CGPoint.zero
+    var error: SessionError?
+
+    @ObservationIgnored private let address: String
+    @ObservationIgnored private let port: UInt16
+    @ObservationIgnored private let username: String
+    @ObservationIgnored private let password: String
+    @ObservationIgnored private var session: RFBSession?
+    @ObservationIgnored private var listener: Task<Void, Never>?
+    @ObservationIgnored private var inputQueue: [@Sendable (RFBSession) async -> Void] = []
+    @ObservationIgnored private var draining = false
+
+    init(title: String, address: String, port: UInt16, username: String, password: String) {
+        self.title = title
+        self.address = address
+        self.port = port
+        self.username = username
+        self.password = password
+    }
+
+    func connect() {
+        phase = .connecting
+        let session = RFBSession(host: address, port: port, credentials: RFBCredentials(username: username, password: password))
+        self.session = session
+        listener = Task { [weak self] in
+            do {
+                try await session.start()
+            } catch {
+                self?.fail(error.localizedDescription)
+                return
+            }
+            for await event in session.events {
+                guard let self else { return }
+                self.handle(event)
+            }
+        }
+    }
+
+    func disconnect() {
+        listener?.cancel()
+        let session = session
+        self.session = nil
+        phase = .disconnected
+        Task { await session?.stop() }
+    }
+
+    private func handle(_ event: RFBEvent) {
+        switch event {
+        case .connected(let name, let width, let height):
+            remoteName = name
+            remoteSize = CGSize(width: width, height: height)
+            pointer = CGPoint(x: width / 2, y: height / 2)
+            phase = .connected
+        case .frame(let image):
+            frame = image
+            remoteSize = CGSize(width: image.width, height: image.height)
+        case .cursor(let cursor):
+            self.cursor = cursor
+        case .clipboard(let text):
+            remoteClipboard = text
+        case .bell:
+            break
+        case .disconnected(let reason):
+            if let reason, phase != .disconnected { fail(reason) }
+            phase = .disconnected
+        }
+    }
+
+    private func fail(_ message: String) {
+        phase = .disconnected
+        error = SessionError(message: message)
+    }
+
+    // MARK: Input, delivered in order
+
+    private func send(_ action: @escaping @Sendable (RFBSession) async -> Void) {
+        inputQueue.append(action)
+        guard !draining, let session else { return }
+        draining = true
+        Task {
+            while !inputQueue.isEmpty {
+                let next = inputQueue.removeFirst()
+                await next(session)
+            }
+            draining = false
+        }
+    }
+
+    func clamp(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: min(max(0, point.x), remoteSize.width - 1), y: min(max(0, point.y), remoteSize.height - 1))
+    }
+
+    func move(to point: CGPoint) {
+        let p = clamp(point)
+        pointer = p
+        send { await $0.movePointer(to: p) }
+    }
+
+    func click(at point: CGPoint, button: RFBSession.MouseButton = .left, count: Int = 1) {
+        let p = clamp(point)
+        pointer = p
+        send { await $0.click(button, at: p, count: count) }
+    }
+
+    func press(at point: CGPoint) {
+        let p = clamp(point)
+        pointer = p
+        send { await $0.press(.left, at: p) }
+    }
+
+    func release(at point: CGPoint) {
+        let p = clamp(point)
+        pointer = p
+        send { await $0.release(.left, at: p) }
+    }
+
+    func scroll(dx: Int, dy: Int) {
+        let p = pointer
+        send { await $0.scroll(dx: dx, dy: dy, at: p) }
+    }
+
+    func type(_ text: String, modifiers: [UInt32] = []) {
+        send { await $0.type(text, modifiers: modifiers) }
+    }
+
+    func tap(_ keysym: UInt32, modifiers: [UInt32] = []) {
+        send { await $0.tap(keysym, modifiers: modifiers) }
+    }
+
+    func sendClipboard(_ text: String) {
+        send { await $0.sendClipboard(text) }
+    }
+}

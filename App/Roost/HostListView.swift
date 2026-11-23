@@ -1,0 +1,206 @@
+import SwiftData
+import SwiftUI
+
+struct HostListView: View {
+    @Environment(\.modelContext) private var context
+    @Query(sort: \SavedHost.name) private var hosts: [SavedHost]
+    @State private var editing: HostDraft?
+    @State private var hostToDelete: SavedHost?
+    @State private var session: SessionModel?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(hosts) { host in
+                    Button {
+                        connect(host)
+                    } label: {
+                        HostRow(host: host)
+                    }
+                    .swipeActions(edge: .trailing) {
+                        Button("Delete", systemImage: "trash", role: .destructive) {
+                            hostToDelete = host
+                        }
+                        Button("Edit", systemImage: "pencil") {
+                            editing = HostDraft(host)
+                        }
+                        .tint(.orange)
+                    }
+                }
+            }
+            .overlay {
+                if hosts.isEmpty {
+                    ContentUnavailableView {
+                        Label("No Macs Yet", systemImage: "desktopcomputer")
+                    } description: {
+                        Text("Add a Mac with Screen Sharing turned on to control it from here.")
+                    } actions: {
+                        Button("Add Mac") { editing = HostDraft() }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+            .navigationTitle("Roost")
+            .toolbar {
+                ToolbarItem(placement: .topBarPinnedTrailing) {
+                    Button("Add Mac", systemImage: "plus") { editing = HostDraft() }
+                }
+            }
+            .sheet(item: $editing) { draft in
+                HostEditor(draft: draft) { saved in
+                    save(saved)
+                }
+            }
+            .confirmationDialog("Remove this Mac?", item: $hostToDelete) { host in
+                Button("Remove \(host.name)", role: .destructive) {
+                    Keychain.removePassword(for: host.keychainAccount)
+                    context.delete(host)
+                }
+            } message: { host in
+                Text("\(host.name) and its saved password will be removed from this iPhone.")
+            }
+            .fullScreenCover(item: $session) { model in
+                SessionView(model: model)
+            }
+        }
+    }
+
+    private func connect(_ host: SavedHost) {
+        guard let password = Keychain.password(for: host.keychainAccount) else {
+            editing = HostDraft(host)
+            return
+        }
+        host.lastConnected = .now
+        let model = SessionModel(
+            title: host.name, address: host.address, port: UInt16(clamping: host.port),
+            username: host.username, password: password
+        )
+        session = model
+        model.connect()
+    }
+
+    private func save(_ draft: HostDraft) {
+        let host: SavedHost
+        if let existing = draft.existing {
+            Keychain.removePassword(for: existing.keychainAccount)
+            existing.name = draft.name
+            existing.address = draft.address
+            existing.port = draft.port
+            existing.username = draft.username
+            host = existing
+        } else {
+            host = SavedHost(name: draft.name, address: draft.address, port: draft.port, username: draft.username)
+            context.insert(host)
+        }
+        Keychain.setPassword(draft.password, for: host.keychainAccount)
+    }
+}
+
+private struct HostRow: View {
+    let host: SavedHost
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "macstudio")
+                .font(.title2)
+                .foregroundStyle(.tint)
+                .frame(width: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(host.name).font(.headline)
+                Text(host.address).font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if let last = host.lastConnected {
+                Text(last, format: .relative(presentation: .named))
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .contentShape(.rect)
+    }
+}
+
+struct HostDraft: Identifiable {
+    let id = UUID()
+    var existing: SavedHost?
+    var name = ""
+    var address = ""
+    var port = 5900
+    var username = ""
+    var password = ""
+
+    init() {}
+
+    init(_ host: SavedHost) {
+        existing = host
+        name = host.name
+        address = host.address
+        port = host.port
+        username = host.username
+        password = Keychain.password(for: host.keychainAccount) ?? ""
+    }
+
+    var isValid: Bool {
+        !address.trimmingCharacters(in: .whitespaces).isEmpty && !username.isEmpty && !password.isEmpty && (1...65535).contains(port)
+    }
+}
+
+private struct HostEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: HostDraft
+    let onSave: (HostDraft) -> Void
+
+    init(draft: HostDraft, onSave: @escaping (HostDraft) -> Void) {
+        self.draft = draft
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name", text: $draft.name, prompt: Text("Mac Studio"))
+                    TextField("Address", text: $draft.address, prompt: Text("my-mac.tailnet.ts.net"))
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    TextField("Port", value: $draft.port, format: .number.grouping(.never))
+                        .keyboardType(.numberPad)
+                } header: {
+                    Text("Mac")
+                } footer: {
+                    Text("Use the Mac's Tailscale name to connect from anywhere. Screen Sharing must be on in System Settings → General → Sharing.")
+                }
+                Section {
+                    TextField("Username", text: $draft.username, prompt: Text("Mac account name"))
+                        .textContentType(.username)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    SecureField("Password", text: $draft.password)
+                        .textContentType(.password)
+                } header: {
+                    Text("Mac Login")
+                } footer: {
+                    Text("Your password is stored in this iPhone's Keychain and only sent, encrypted, to this Mac.")
+                }
+            }
+            .navigationTitle(draft.existing == nil ? "Add Mac" : "Edit Mac")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", role: .cancel) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", role: .confirm) {
+                        var saved = draft
+                        saved.address = saved.address.trimmingCharacters(in: .whitespaces)
+                        if saved.name.isEmpty { saved.name = saved.address }
+                        onSave(saved)
+                        dismiss()
+                    }
+                    .disabled(!draft.isValid)
+                }
+            }
+        }
+    }
+}

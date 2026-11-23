@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Minimal RFB 3.889 server with Apple Remote Desktop auth (type 30), for testing Roost locally.
+
+Serves a synthetic 640x400 screen. The first update is ZRLE, later ones are Raw/CopyRect.
+Logs pointer and key events to stdout. Test credentials come from tools/test-credentials.json.
+"""
+import json, os, secrets, socket, struct, subprocess, sys, threading, zlib, hashlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CREDS = json.load(open(os.path.join(HERE, "test-credentials.json")))
+PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 5999
+W, H = 640, 400
+
+# RFC 3526 4096-bit MODP group, generator 5 like macOS Screen Sharing.
+PRIME = int(
+    "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A08798E3404DD"
+    "EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED"
+    "EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE45B3DC2007CB8A163BF0598DA48361C55D39A69163FA8FD24CF5F"
+    "83655D23DCA3AD961C62F356208552BB9ED529077096966D670C354E4ABC9804F1746C08CA18217C32905E462E36CE3B"
+    "E39E772C180E86039B2783A2EC07A28FB5C55DF06F4C52C9DE2BCBF6955817183995497CEA956AE515D2261898FA0510"
+    "15728E5A8AAAC42DAD33170D04507A33A85521ABDF1CBA64ECFB850458DBEF0A8AEA71575D060C7DB3970F85A6E1E4C7"
+    "ABF5AE8CDB0933D71E8C94E04A25619DCEE3D2261AD2EE6BF12FFA06D98A0864D87602733EC86A64521F2B18177B200C"
+    "BBE117577A615D6C770988C0BAD946E208E24FA074E5AB3143DB5BFCE0FD108E4B82D120A92108011A723C12A787E6D7"
+    "88719A10BDBA5B2699C327186AF4E23C1A946834B6150BDA2583E9CA2AD44CE8DBBBC2DB04DE8EF92E8EFC141FBECAA6"
+    "287C59474E6BC05D99B2964FA090C3A2233BA186515BE7ED1F612970CEE2D7AFB81BDD762170481CD0069127D5B05AA9"
+    "93B4EA988D8FDDC186FFB7DC90A6C08F4DF435C934063199FFFFFFFFFFFFFFFF", 16)
+KEYLEN = 512
+
+
+def pixel(x, y):
+    if 40 <= x < 200 and 40 <= y < 120:
+        return (0x20, 0x40, 0xE0)  # B, G, R: a red block
+    if y >= H - 40:
+        return (0x30, 0x30, 0x30)
+    return (x * 255 // W, y * 255 // H, 0x80)
+
+
+def screen_bgrx():
+    out = bytearray()
+    for y in range(H):
+        for x in range(W):
+            b, g, r = pixel(x, y)
+            out += bytes((b, g, r, 0))
+    return out
+
+
+def zrle_payload():
+    data = bytearray()
+    for ty in range(0, H, 64):
+        for tx in range(0, W, 64):
+            tw, th = min(64, W - tx), min(64, H - ty)
+            colors = {pixel(x, y) for y in range(ty, ty + th) for x in range(tx, tx + tw)}
+            if len(colors) == 1:
+                data += b"\x01" + bytes(colors.pop())
+            elif len(colors) == 2:
+                pal = sorted(colors)
+                data += b"\x02" + bytes(pal[0]) + bytes(pal[1])
+                for y in range(ty, ty + th):
+                    byte, n = 0, 0
+                    for x in range(tx, tx + tw):
+                        byte = (byte << 1) | pal.index(pixel(x, y))
+                        n += 1
+                        if n == 8:
+                            data.append(byte); byte, n = 0, 0
+                    if n:
+                        data.append(byte << (8 - n))
+            else:
+                data += b"\x80"
+                run_pix, run = None, 0
+                def flush():
+                    if run_pix is None:
+                        return
+                    data.extend(run_pix)
+                    rest = run - 1
+                    while rest >= 255:
+                        data.append(255); rest -= 255
+                    data.append(rest)
+                for y in range(ty, ty + th):
+                    for x in range(tx, tx + tw):
+                        p = bytes(pixel(x, y))
+                        if p == run_pix:
+                            run += 1
+                        else:
+                            flush(); run_pix, run = p, 1
+                flush()
+    return data
+
+
+def recv(conn, n):
+    b = b""
+    while len(b) < n:
+        chunk = conn.recv(n - len(b))
+        if not chunk:
+            raise ConnectionError("closed")
+        b += chunk
+    return b
+
+
+def aes_ecb_decrypt(data, key):
+    return subprocess.run(
+        ["openssl", "enc", "-d", "-aes-128-ecb", "-nopad", "-K", key.hex()],
+        input=data, capture_output=True, check=True).stdout
+
+
+def handle(conn):
+    conn.sendall(b"RFB 003.889\n")
+    recv(conn, 12)
+    conn.sendall(bytes([1, 30]))
+    assert recv(conn, 1)[0] == 30
+    priv = secrets.randbits(512)
+    pub = pow(5, priv, PRIME)
+    conn.sendall(struct.pack(">HH", 5, KEYLEN) + PRIME.to_bytes(KEYLEN, "big") + pub.to_bytes(KEYLEN, "big"))
+    cipher = recv(conn, 128)
+    client_pub = int.from_bytes(recv(conn, KEYLEN), "big")
+    shared = pow(client_pub, priv, PRIME).to_bytes(KEYLEN, "big")
+    plain = aes_ecb_decrypt(cipher, hashlib.md5(shared).digest())
+    user = plain[:64].split(b"\0")[0].decode()
+    password = plain[64:].split(b"\0")[0].decode()
+    if user != CREDS["username"] or password != CREDS["password"]:
+        reason = b"Authentication failed"
+        conn.sendall(struct.pack(">II", 1, len(reason)) + reason)
+        print("AUTH FAIL", flush=True)
+        return
+    conn.sendall(struct.pack(">I", 0))
+    print("AUTH OK", user, flush=True)
+    recv(conn, 1)
+    name = b"Roost Test Server"
+    pf = struct.pack(">BBBBHHHBBB3x", 32, 24, 0, 1, 255, 255, 255, 16, 8, 0)
+    conn.sendall(struct.pack(">HH", W, H) + pf + struct.pack(">I", len(name)) + name)
+
+    compressor = zlib.compressobj()
+    updates = 0
+    while True:
+        t = recv(conn, 1)[0]
+        if t == 0:
+            recv(conn, 19)
+        elif t == 2:
+            _, n = struct.unpack(">BH", recv(conn, 3))
+            encs = struct.unpack(">%di" % n, recv(conn, 4 * n))
+            print("ENCODINGS", list(encs), flush=True)
+        elif t == 3:
+            incremental = recv(conn, 9)[0]
+            if not incremental or updates == 0:
+                z = compressor.compress(bytes(zrle_payload())) + compressor.flush(zlib.Z_SYNC_FLUSH)
+                cur_w, cur_h = 4, 4
+                cursor_px = bytes([0, 0, 0, 0]) * (cur_w * cur_h)
+                cursor_mask = bytes([0xF0]) * cur_h
+                msg = struct.pack(">BxH", 0, 2)
+                msg += struct.pack(">HHHHi", 0, 0, W, H, 16) + struct.pack(">I", len(z)) + z
+                msg += struct.pack(">HHHHi", 1, 1, cur_w, cur_h, -239) + cursor_px + cursor_mask
+                conn.sendall(msg)
+                updates += 1
+            elif updates == 1:
+                raw = bytearray()
+                for _ in range(10 * 10):
+                    raw += bytes((0x00, 0xFF, 0x00, 0))
+                msg = struct.pack(">BxH", 0, 2)
+                msg += struct.pack(">HHHHi", 300, 200, 10, 10, 0) + raw
+                msg += struct.pack(">HHHHi", 400, 40, 160, 80, 1) + struct.pack(">HH", 40, 40)
+                conn.sendall(msg)
+                updates += 1
+        elif t == 4:
+            down, key = struct.unpack(">B2xI", recv(conn, 7))
+            print("KEY", "down" if down else "up", hex(key), flush=True)
+        elif t == 5:
+            buttons, x, y = struct.unpack(">BHH", recv(conn, 5))
+            print("POINTER", buttons, x, y, flush=True)
+        elif t == 6:
+            recv(conn, 3)
+            n = struct.unpack(">I", recv(conn, 4))[0]
+            print("CLIPBOARD", recv(conn, n).decode(errors="replace"), flush=True)
+        else:
+            print("UNKNOWN", t, flush=True)
+            return
+
+
+def main():
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", PORT))
+    srv.listen()
+    print("LISTENING", PORT, flush=True)
+    while True:
+        conn, _ = srv.accept()
+        def run(c=conn):
+            try:
+                handle(c)
+            except (ConnectionError, OSError):
+                pass
+            finally:
+                c.close()
+        threading.Thread(target=run, daemon=True).start()
+
+
+if __name__ == "__main__":
+    main()
