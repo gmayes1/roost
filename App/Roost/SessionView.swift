@@ -23,6 +23,7 @@ struct SessionView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Bindable var model: SessionModel
 
+    @State private var showInfo = false
     @State private var mode: Mode = .control
     @State private var zoom: CGFloat = 1
     @State private var zoomAtGestureStart: CGFloat?
@@ -133,12 +134,25 @@ struct SessionView: View {
                 }
             }
             if model.phase == .connecting || model.phase == .reconnecting {
-                ProgressView(model.phase == .reconnecting ? "Reconnecting…" : "Connecting to \(model.title)…")
+                ProgressView(model.phase == .reconnecting ? "Reconnecting…" : model.stage)
                     .padding()
                     .background(.black.opacity(0.6), in: .rect(cornerRadius: 14))
                     .tint(.white)
                     .foregroundStyle(.white)
             }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if showInfo, model.phase == .connected {
+                ConnectionBadge(model: model)
+                    .padding(12)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottomLeading)))
+            }
+        }
+        .task(id: model.phase) {
+            guard model.phase == .connected else { return }
+            withAnimation(.snappy) { showInfo = true }
+            try? await Task.sleep(for: .seconds(5))
+            withAnimation(.smooth) { showInfo = false }
         }
         .frame(width: size.width, height: size.height)
         .clipped()
@@ -296,6 +310,9 @@ struct SessionView: View {
         }
 
         ToolbarOverflowMenu {
+            Button("Connection Info", systemImage: "gauge.with.dots.needle.67percent") {
+                withAnimation(.snappy) { showInfo.toggle() }
+            }
             Button("Refresh Screen", systemImage: "arrow.clockwise") {
                 model.refresh()
             }
@@ -613,5 +630,41 @@ struct DisplayLayout {
         let maxX = max(0, (displaySize.width - container.width) / 2)
         let maxY = max(0, (displaySize.height - container.height) / 2)
         return CGSize(width: min(max(-maxX, proposed.width), maxX), height: min(max(-maxY, proposed.height), maxY))
+    }
+}
+
+/// Says which kind of session is running, how fast it is drawing, and why High Performance wasn't used.
+private struct ConnectionBadge: View {
+    let model: SessionModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label(
+                model.isHighPerformance ? "High Performance" : "Standard",
+                systemImage: model.isHighPerformance ? "bolt.fill" : "display"
+            )
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(model.isHighPerformance ? .yellow : .white)
+            Text(detail)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.8))
+            if !model.isHighPerformance, let reason = model.fallbackReason {
+                Text("High Performance unavailable: \(reason)")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .lineLimit(3)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: 320, alignment: .leading)
+        .background(.black.opacity(0.65), in: .rect(cornerRadius: 12))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var detail: String {
+        let size = "\(Int(model.remoteSize.width))×\(Int(model.remoteSize.height))"
+        let codec = model.isHighPerformance ? "HEVC 4:4:4" : "VNC"
+        return "\(codec) · \(size) · \(model.framesPerSecond) fps"
     }
 }

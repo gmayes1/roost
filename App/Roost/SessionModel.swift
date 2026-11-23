@@ -117,6 +117,13 @@ final class SessionModel: Identifiable {
     @ObservationIgnored private var viewport = CGSize(width: 951, height: 669)
     @ObservationIgnored private var resizeTask: Task<Void, Never>?
     private(set) var isHighPerformance = false
+    /// Why High Performance wasn't used this session, shown in the connection badge.
+    private(set) var fallbackReason: String?
+    /// Whole pictures drawn in the last second.
+    private(set) var framesPerSecond = 0
+    private(set) var stage = ""
+    @ObservationIgnored private var frameCount = 0
+    @ObservationIgnored private var meter: Task<Void, Never>?
     @ObservationIgnored private var listener: Task<Void, Never>?
     @ObservationIgnored private var inputQueue: [@Sendable (Backend) async -> Void] = []
     @ObservationIgnored private var draining = false
@@ -144,6 +151,19 @@ final class SessionModel: Identifiable {
             return
         }
         open()
+        startMeter()
+    }
+
+    private func startMeter() {
+        meter?.cancel()
+        meter = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self else { return }
+                self.framesPerSecond = self.frameCount
+                self.frameCount = 0
+            }
+        }
     }
 
     private func open() {
@@ -158,6 +178,7 @@ final class SessionModel: Identifiable {
 
     private func openVNC() {
         isHighPerformance = false
+        stage = fallbackReason == nil ? "Connecting to \(title)…" : "Using standard Screen Sharing…"
         let restore = originalSize.map { (width: Int($0.width), height: Int($0.height)) }
         let session = RFBSession(
             host: address, port: port,
@@ -181,6 +202,7 @@ final class SessionModel: Identifiable {
 
     private func openHighPerformance() {
         isHighPerformance = true
+        stage = "Starting High Performance…"
         let logical = Self.logicalSize(for: viewport)
         let session: HPSession
         do {
@@ -190,7 +212,7 @@ final class SessionModel: Identifiable {
                 logicalWidth: logical.width, logicalHeight: logical.height, scale: 2
             )
         } catch {
-            fallBackToVNC()
+            fallBackToVNC(error.localizedDescription)
             return
         }
         self.session = .hp(session)
@@ -210,7 +232,7 @@ final class SessionModel: Identifiable {
                 if self.everConnected {
                     self.connectionLost(error.localizedDescription)
                 } else {
-                    self.fallBackToVNC()
+                    self.fallBackToVNC(error.localizedDescription)
                 }
                 return
             }
@@ -222,7 +244,8 @@ final class SessionModel: Identifiable {
     }
 
     /// High Performance isn't available (older Mac, Intel, setting off on the Mac): use standard Screen Sharing.
-    private func fallBackToVNC() {
+    private func fallBackToVNC(_ reason: String) {
+        fallbackReason = reason
         useHighPerformance = false
         session = nil
         openVNC()
@@ -253,6 +276,7 @@ final class SessionModel: Identifiable {
 
     func disconnect() {
         userClosed = true
+        meter?.cancel()
         listener?.cancel()
         let session = session
         self.session = nil
@@ -340,6 +364,7 @@ final class SessionModel: Identifiable {
             attempts = 0
             phase = .connected
         case .update(let update):
+            frameCount += 1
             display?.apply(update)
             remoteSize = CGSize(width: update.width, height: update.height)
             hasFrame = true
@@ -369,6 +394,7 @@ final class SessionModel: Identifiable {
             if !everConnected || pointer == .zero { pointer = CGPoint(x: width / 2, y: height / 2) }
             remoteSize = CGSize(width: width, height: height)
         case .tile(let frame, let row, let canvasWidth, let canvasHeight):
+            if row == 0 { frameCount += 1 }
             display?.drawTile(frame.pixelBuffer, row: row, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
             hasFrame = true
             revision += 1
