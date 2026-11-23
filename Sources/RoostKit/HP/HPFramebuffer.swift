@@ -8,7 +8,7 @@ public enum HPParseError: Error, Equatable {
 }
 
 /// The wrapped content key and IV from a 1103 re-key rectangle.
-public struct HPRekey: Equatable, Sendable {
+public struct HPRekeyRectangle: Equatable, Sendable {
     public var generation: UInt32
     public var wrappedKey: [UInt8]
     public var wrappedIV: [UInt8]
@@ -93,7 +93,7 @@ public struct HPDisplayLayout: Equatable, Sendable {
 
 /// A typed rectangle of a host FramebufferUpdate in High Performance mode.
 public enum HPRectangle: Equatable, Sendable {
-    case rekey(HPRekey)
+    case rekey(HPRekeyRectangle)
     case answer([UInt8])
     case skipped(encoding: Int32, length: Int)
     case cursor(HPCursorRectangle)
@@ -122,7 +122,7 @@ public struct HPFramebufferUpdate: Equatable, Sendable {
             switch encoding {
             case 1103:
                 guard bytes.count - position >= 36 else { return nil }
-                rectangles.append(.rekey(HPRekey(
+                rectangles.append(.rekey(HPRekeyRectangle(
                     generation: HPWire.u32(bytes, position),
                     wrappedKey: Array(bytes[position + 4..<position + 20]),
                     wrappedIV: Array(bytes[position + 20..<position + 36])

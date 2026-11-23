@@ -561,7 +561,7 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
         message += [7, 8, 9]
         let (update, consumed) = try #require(try HPFramebufferUpdate.parse(message))
         #expect(consumed == message.count)
-        #expect(update.rectangles[0] == .rekey(HPRekey(generation: 1, wrappedKey: (0..<16).map { UInt8($0) }, wrappedIV: (16..<32).map { UInt8($0) })))
+        #expect(update.rectangles[0] == .rekey(HPRekeyRectangle(generation: 1, wrappedKey: (0..<16).map { UInt8($0) }, wrappedIV: (16..<32).map { UInt8($0) })))
         #expect(update.rectangles[1] == .answer([7, 8, 9]))
     }
 
