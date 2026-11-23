@@ -96,3 +96,20 @@ import Testing
         #expect(pad.update([T(id: 2, location: CGPoint(x: 10, y: 10))], at: 1.0) == [])
     }
 }
+
+@Suite struct ScrollAccumulatorTests {
+    @Test func wheelUpScrollsUpAndCarriesRemainder() {
+        var wheel = ScrollAccumulator(step: 10)
+        wheel.begin()
+        #expect(wheel.ticks(for: CGPoint(x: 0, y: 15)) == (0, -1))
+        #expect(wheel.ticks(for: CGPoint(x: 0, y: 25)) == (0, -1))
+        #expect(wheel.ticks(for: CGPoint(x: 0, y: -10)) == (0, 3))
+    }
+
+    @Test func beginResets() {
+        var wheel = ScrollAccumulator(step: 10)
+        _ = wheel.ticks(for: CGPoint(x: 0, y: 9))
+        wheel.begin()
+        #expect(wheel.ticks(for: CGPoint(x: 0, y: 9)) == (0, 0))
+    }
+}

@@ -33,6 +33,7 @@ struct SessionView: View {
     @State private var stickyModifiers: [UInt32] = []
     @State private var posture: DuoPosture = .unknown
     @State private var trackpad = Trackpad()
+    @State private var wheel = ScrollAccumulator()
     @FocusState private var focus: Focus?
 
     private enum Focus: Hashable { case canvas, keyboard }
@@ -127,6 +128,20 @@ struct SessionView: View {
         .contentShape(.rect)
         .gesture(primaryGesture(layout))
         .simultaneousGesture(magnifyGesture(layout))
+        .gesture(SecondaryClickGesture { point in
+            model.click(at: layout.remotePoint(for: point), button: .right)
+        })
+        .gesture(ScrollWheelGesture(began: { wheel.begin() }) { translation in
+            let ticks = wheel.ticks(for: translation)
+            if ticks.dx != 0 || ticks.dy != 0 { model.scroll(dx: ticks.dx, dy: ticks.dy) }
+        })
+        .onContinuousHover { phase in
+            guard case .active(let point) = phase, touch == nil else { return }
+            let remote = model.clamp(layout.remotePoint(for: point))
+            if abs(remote.x - model.pointer.x) >= 1 || abs(remote.y - model.pointer.y) >= 1 {
+                model.move(to: remote)
+            }
+        }
     }
 
     private func deckView(size: CGSize, screenSize: CGSize) -> some View {
