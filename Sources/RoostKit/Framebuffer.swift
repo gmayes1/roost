@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 
 /// BGRA (32-bit little-endian, red shift 16) framebuffer that mirrors the remote screen.
@@ -77,15 +76,17 @@ final class Framebuffer {
         }
     }
 
-    func makeImage() -> CGImage? {
-        guard width > 0, height > 0,
-              let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
-        return CGImage(
-            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-            bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
-            provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
-        )
+    func region(x: Int, y: Int, w: Int, h: Int) -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: w * h * 4)
+        out.withUnsafeMutableBufferPointer { dst in
+            pixels.withUnsafeBufferPointer { src in
+                for row in 0..<h {
+                    (dst.baseAddress! + row * w * 4)
+                        .update(from: src.baseAddress! + ((y + row) * width + x) * 4, count: w * 4)
+                }
+            }
+        }
+        return out
     }
 }
 

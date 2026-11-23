@@ -80,25 +80,37 @@ struct TestServerTests {
     @Test func connectsAndDecodesScreen() async throws {
         let session = RFBSession(host: "127.0.0.1", port: 5999, credentials: try loadCredentials())
         try await session.start()
-        var frames: [CGImage] = []
+        var mirror: [UInt8] = []
+        var width = 0
+        var updates = 0
         var name = ""
         var sawCursor = false
         for await event in session.events {
             switch event {
             case .connected(let n, _, _): name = n
-            case .frame(let image): frames.append(image)
+            case .update(let update):
+                if update.width != width || mirror.isEmpty {
+                    width = update.width
+                    mirror = [UInt8](repeating: 0, count: update.width * update.height * 4)
+                }
+                for rect in update.rects {
+                    for row in 0..<rect.height {
+                        let src = row * rect.width * 4
+                        let dst = ((rect.y + row) * width + rect.x) * 4
+                        mirror.replaceSubrange(dst..<(dst + rect.width * 4), with: rect.pixels[src..<(src + rect.width * 4)])
+                    }
+                }
+                updates += 1
             case .cursor(let c): sawCursor = c != nil
             case .disconnected(let r): print("DISCONNECTED", r ?? "nil")
             default: break
             }
-            if frames.count == 2 { break }
+            if updates == 2 { break }
         }
         #expect(name == "Roost Test Server")
         #expect(sawCursor)
-        let last = try #require(frames.last)
-        #expect(last.width == 640 && last.height == 400)
-        let pixels = try #require(last.dataProvider?.data as Data?)
-        func px(_ x: Int, _ y: Int) -> [UInt8] { Array(pixels[((y * 640 + x) * 4)..<((y * 640 + x) * 4 + 3)]) }
+        #expect(width == 640 && mirror.count == 640 * 400 * 4)
+        func px(_ x: Int, _ y: Int) -> [UInt8] { Array(mirror[((y * 640 + x) * 4)..<((y * 640 + x) * 4 + 3)]) }
         #expect(px(50, 50) == [0x20, 0x40, 0xE0])
         #expect(px(305, 205) == [0x00, 0xFF, 0x00])
         #expect(px(410, 50) == [0x20, 0x40, 0xE0])

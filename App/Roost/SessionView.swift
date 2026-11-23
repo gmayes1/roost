@@ -42,13 +42,11 @@ struct SessionView: View {
                 let layout = DisplayLayout(container: geometry.size, remote: model.remoteSize, zoom: zoom, offset: offset)
                 ZStack {
                     Color.black
-                    if let frame = model.frame {
-                        Image(decorative: frame, scale: 1)
-                            .resizable()
-                            .interpolation(zoom > 1.5 ? .none : .medium)
-                            .frame(width: layout.displaySize.width, height: layout.displaySize.height)
-                            .position(layout.center)
-                        cursorOverlay(layout)
+                    if let display = model.display, model.hasFrame {
+                        MetalSurface(display: display, placement: placement(layout), revision: model.revision)
+                        if model.cursor == nil {
+                            fallbackCursor(layout)
+                        }
                     }
                     if model.phase == .connecting {
                         ProgressView("Connecting to \(model.title)…")
@@ -159,27 +157,29 @@ struct SessionView: View {
 
     // MARK: Cursor
 
-    @ViewBuilder
-    private func cursorOverlay(_ layout: DisplayLayout) -> some View {
-        let position = layout.viewPoint(for: model.pointer)
+    private func placement(_ layout: DisplayLayout) -> RemoteDisplay.Placement {
+        let screen = CGRect(origin: layout.origin, size: layout.displaySize)
+        var cursorRect: CGRect?
         if let cursor = model.cursor {
             let scale = max(layout.scale, 0.5)
-            Image(decorative: cursor.image, scale: 1)
-                .resizable()
-                .frame(width: CGFloat(cursor.image.width) * scale, height: CGFloat(cursor.image.height) * scale)
-                .position(
-                    x: position.x + (CGFloat(cursor.image.width) / 2 - cursor.hotspot.x) * scale,
-                    y: position.y + (CGFloat(cursor.image.height) / 2 - cursor.hotspot.y) * scale
-                )
-                .allowsHitTesting(false)
-        } else {
-            Circle()
-                .strokeBorder(.white, lineWidth: 1.5)
-                .background(Circle().fill(.black.opacity(0.4)))
-                .frame(width: 12, height: 12)
-                .position(position)
-                .allowsHitTesting(false)
+            let tip = layout.viewPoint(for: model.pointer)
+            cursorRect = CGRect(
+                x: tip.x - cursor.hotspot.x * scale,
+                y: tip.y - cursor.hotspot.y * scale,
+                width: CGFloat(cursor.width) * scale,
+                height: CGFloat(cursor.height) * scale
+            )
         }
+        return RemoteDisplay.Placement(screen: screen, cursor: cursorRect, nearest: zoom > 1.5)
+    }
+
+    private func fallbackCursor(_ layout: DisplayLayout) -> some View {
+        Circle()
+            .strokeBorder(.white, lineWidth: 1.5)
+            .background(Circle().fill(.black.opacity(0.4)))
+            .frame(width: 12, height: 12)
+            .position(layout.viewPoint(for: model.pointer))
+            .allowsHitTesting(false)
     }
 
     // MARK: Gestures

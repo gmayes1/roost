@@ -1,15 +1,33 @@
 import CoreGraphics
 import Foundation
 
-/// A remote cursor shape sent with the Cursor pseudo-encoding.
+/// A remote cursor shape sent with the Cursor pseudo-encoding: premultiplied BGRA rows.
 public struct RemoteCursor: Sendable {
-    public var image: CGImage
+    public var width: Int
+    public var height: Int
+    public var pixels: [UInt8]
     public var hotspot: CGPoint
+}
+
+/// A changed region of the remote screen: BGRX rows of `width * 4` bytes.
+public struct DirtyRect: Sendable {
+    public var x: Int
+    public var y: Int
+    public var width: Int
+    public var height: Int
+    public var pixels: [UInt8]
+}
+
+/// The screen size after a framebuffer update and the regions it changed.
+public struct FrameUpdate: Sendable {
+    public var width: Int
+    public var height: Int
+    public var rects: [DirtyRect]
 }
 
 public enum RFBEvent: Sendable {
     case connected(name: String, width: Int, height: Int)
-    case frame(CGImage)
+    case update(FrameUpdate)
     case cursor(RemoteCursor?)
     case clipboard(String)
     case bell
@@ -63,12 +81,13 @@ public actor RFBSession {
     private var framebuffer = Framebuffer(width: 0, height: 0)
     private let inflater = Inflater()
     private var buttons: UInt8 = 0
+    private var needsFullUpload = true
     private var loop: Task<Void, Never>?
 
     public init(host: String, port: UInt16, credentials: RFBCredentials) {
         transport = Transport(host: host, port: port)
         self.credentials = credentials
-        (events, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(8))
+        (events, continuation) = AsyncStream.makeStream(bufferingPolicy: .unbounded)
     }
 
     public func start() async throws {
@@ -202,7 +221,7 @@ public actor RFBSession {
     private func readFramebufferUpdate() async throws {
         _ = try await transport.readUInt8()
         let count = Int(try await transport.readUInt16())
-        var changed = false
+        var changed: [(Int, Int, Int, Int)] = []
         for _ in 0..<count {
             let x = Int(try await transport.readUInt16())
             let y = Int(try await transport.readUInt16())
@@ -213,28 +232,37 @@ public actor RFBSession {
             switch encoding {
             case .raw:
                 framebuffer.blit(try await transport.read(w * h * 4), x: x, y: y, w: w, h: h)
-                changed = true
+                changed.append((x, y, w, h))
             case .copyRect:
                 let fromX = Int(try await transport.readUInt16())
                 let fromY = Int(try await transport.readUInt16())
                 framebuffer.copyRect(fromX: fromX, fromY: fromY, x: x, y: y, w: w, h: h)
-                changed = true
+                changed.append((x, y, w, h))
             case .zrle:
                 let length = Int(try await transport.readUInt32())
                 let compressed = try await transport.read(length)
                 try ZRLE.decode(try inflater.inflate(compressed), into: framebuffer, x: x, y: y, w: w, h: h)
-                changed = true
+                changed.append((x, y, w, h))
             case .cursor:
                 let pixels = try await transport.read(w * h * 4)
                 let mask = try await transport.read(((w + 7) / 8) * h)
                 continuation.yield(.cursor(Self.cursor(pixels: pixels, mask: mask, w: w, h: h, hotspot: CGPoint(x: x, y: y))))
             case .desktopSize:
                 framebuffer.resize(width: w, height: h)
-                changed = true
+                needsFullUpload = true
             }
         }
-        if changed, let image = framebuffer.makeImage() {
-            continuation.yield(.frame(image))
+        let width = framebuffer.width, height = framebuffer.height
+        if needsFullUpload {
+            needsFullUpload = false
+            let all = DirtyRect(x: 0, y: 0, width: width, height: height, pixels: framebuffer.pixels)
+            continuation.yield(.update(FrameUpdate(width: width, height: height, rects: [all])))
+        } else if !changed.isEmpty {
+            let rects = changed.compactMap { rect -> DirtyRect? in
+                guard let (x, y, w, h) = framebuffer.clamp(x: rect.0, y: rect.1, w: rect.2, h: rect.3) else { return nil }
+                return DirtyRect(x: x, y: y, width: w, height: h, pixels: framebuffer.region(x: x, y: y, w: w, h: h))
+            }
+            continuation.yield(.update(FrameUpdate(width: width, height: height, rects: rects)))
         }
     }
 
@@ -253,14 +281,7 @@ public actor RFBSession {
                 rgba[i + 3] = 255
             }
         }
-        guard let provider = CGDataProvider(data: Data(rgba) as CFData),
-              let image = CGImage(
-                width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
-                space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
-                provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
-              ) else { return nil }
-        return RemoteCursor(image: image, hotspot: hotspot)
+        return RemoteCursor(width: w, height: h, pixels: rgba, hotspot: hotspot)
     }
 
     // MARK: Input

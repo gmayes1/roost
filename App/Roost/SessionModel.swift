@@ -20,8 +20,10 @@ final class SessionModel: Identifiable {
     let id = UUID()
     let title: String
     private(set) var phase: Phase = .connecting
-    private(set) var frame: CGImage?
+    private(set) var hasFrame = false
     private(set) var cursor: RemoteCursor?
+    private(set) var revision = 0
+    @ObservationIgnored let display: RemoteDisplay?
     private(set) var remoteSize = CGSize(width: 1, height: 1)
     private(set) var remoteName = ""
     private(set) var remoteClipboard: String?
@@ -43,10 +45,15 @@ final class SessionModel: Identifiable {
         self.port = port
         self.username = username
         self.password = password
+        display = try? RemoteDisplay()
     }
 
     func connect() {
         phase = .connecting
+        guard display != nil else {
+            fail("This iPhone doesn't support Metal 4, which Roost uses to draw the Mac's screen.")
+            return
+        }
         let session = RFBSession(host: address, port: port, credentials: RFBCredentials(username: username, password: password))
         self.session = session
         listener = Task { [weak self] in
@@ -78,11 +85,15 @@ final class SessionModel: Identifiable {
             remoteSize = CGSize(width: width, height: height)
             pointer = CGPoint(x: width / 2, y: height / 2)
             phase = .connected
-        case .frame(let image):
-            frame = image
-            remoteSize = CGSize(width: image.width, height: image.height)
+        case .update(let update):
+            display?.apply(update)
+            remoteSize = CGSize(width: update.width, height: update.height)
+            hasFrame = true
+            revision += 1
         case .cursor(let cursor):
+            display?.setCursor(cursor)
             self.cursor = cursor
+            revision += 1
         case .clipboard(let text):
             remoteClipboard = text
         case .bell:
