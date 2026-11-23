@@ -75,6 +75,7 @@ struct HostListView: View {
             title: host.name, address: host.address, port: UInt16(clamping: host.port),
             username: host.username, password: password, highPerformance: host.highPerformance
         )
+        model.onHighPerformanceChange = { host.highPerformance = $0 }
         session = model
         model.connect()
     }

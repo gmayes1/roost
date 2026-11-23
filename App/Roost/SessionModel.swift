@@ -111,7 +111,9 @@ final class SessionModel: Identifiable {
     @ObservationIgnored private let username: String
     @ObservationIgnored private let password: String
     @ObservationIgnored private var session: Backend?
-    @ObservationIgnored private let highPerformance: Bool
+    /// The user's High Performance preference for this Mac; the bolt button flips it.
+    private(set) var wantsHighPerformance: Bool
+    @ObservationIgnored var onHighPerformanceChange: ((Bool) -> Void)?
     @ObservationIgnored private var useHighPerformance: Bool
     @ObservationIgnored private var audio: HPAudioPlayer?
     @ObservationIgnored private var viewport = CGSize(width: 951, height: 669)
@@ -135,7 +137,7 @@ final class SessionModel: Identifiable {
 
     init(title: String, address: String, port: UInt16, username: String, password: String, highPerformance: Bool) {
         self.title = title
-        self.highPerformance = highPerformance
+        wantsHighPerformance = highPerformance
         useHighPerformance = highPerformance
         self.address = address
         self.port = port
@@ -244,6 +246,23 @@ final class SessionModel: Identifiable {
     }
 
     /// High Performance isn't available (older Mac, Intel, setting off on the Mac): use standard Screen Sharing.
+    /// Turns High Performance on or off for this Mac and reconnects in the new mode.
+    func setHighPerformance(_ on: Bool) {
+        wantsHighPerformance = on
+        onHighPerformanceChange?(on)
+        useHighPerformance = on
+        fallbackReason = nil
+        listener?.cancel()
+        let old = session
+        session = nil
+        hasFrame = false
+        phase = everConnected ? .reconnecting : .connecting
+        Task {
+            await old?.stop()
+            self.open()
+        }
+    }
+
     private func fallBackToVNC(_ reason: String) {
         fallbackReason = reason
         useHighPerformance = false

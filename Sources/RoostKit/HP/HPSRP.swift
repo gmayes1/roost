@@ -21,7 +21,16 @@ public struct HPSRPClient: Sendable {
         public var wrapKey: [UInt8]
     }
 
-    public enum Failure: Error, Equatable {
+    public enum Failure: Error, Equatable, LocalizedError {
+        public var errorDescription: String? {
+            switch self {
+            case .challengeTooShort(let n): "the Mac's login challenge was too short (\(n) bytes)"
+            case .malformedChallenge(let why): "unexpected login challenge: \(why)"
+            case .iterationsTooHigh(let n): "login challenge asked for \(n) iterations"
+            case .badServerPublic: "the Mac sent an invalid login key"
+            case .pbkdf2(let status): "password hashing failed (\(status))"
+            }
+        }
         case challengeTooShort(Int)
         case malformedChallenge(String)
         case iterationsTooHigh(UInt64)
@@ -35,8 +44,7 @@ public struct HPSRPClient: Sendable {
     public static func parseChallenge(_ body: [UInt8]) throws -> Challenge {
         guard body.count >= 1000 else { throw Failure.challengeTooShort(body.count) }
         var r = HPByteReader(body)
-        _ = try r.bytes(9)
-        guard try r.u8() == 0 else { throw Failure.malformedChallenge("control byte") }
+        _ = try r.bytes(try modulusLengthOffset(body))
         let nLength = Int(try r.u16())
         var modulus = try r.bytes(nLength)
         while modulus.first == 0, modulus.count > padLength { modulus.removeFirst() }
@@ -47,6 +55,19 @@ public struct HPSRPClient: Sendable {
         let options = try r.bytes(Int(try r.u16()))
         guard iterations <= 1_000_000 else { throw Failure.iterationsTooHigh(iterations) }
         return Challenge(modulus: modulus, generator: generator, salt: salt, serverPublic: serverPublic, iterations: iterations, options: options)
+    }
+
+    /// Finds the u16 length of N: 512 or 513 bytes, followed by a one-byte generator.
+    /// The header before it is skipped by structure rather than a fixed offset, since hosts differ in the bytes ahead of it.
+    static func modulusLengthOffset(_ body: [UInt8]) throws -> Int {
+        for offset in 8...24 where offset + 2 <= body.count {
+            let length = Int(body[offset]) << 8 | Int(body[offset + 1])
+            guard length == padLength || length == padLength + 1 else { continue }
+            let g = offset + 2 + length
+            guard g + 3 <= body.count, body[g] == 0, body[g + 1] == 1 else { continue }
+            return offset
+        }
+        throw Failure.malformedChallenge("no modulus in header " + body.prefix(16).map { String(format: "%02x", $0) }.joined())
     }
 
     /// Computes A, M1 and the session keys. `privateKey` is 64 random bytes unless a test supplies them.

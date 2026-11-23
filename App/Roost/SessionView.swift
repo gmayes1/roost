@@ -349,6 +349,12 @@ struct SessionView: View {
         }
 
         ToolbarItem(placement: .topBarPinnedTrailing) {
+            PerformanceButton(model: model) {
+                withAnimation(.snappy) { showInfo = true }
+            }
+        }
+
+        ToolbarItem(placement: .topBarPinnedTrailing) {
             Button("Disconnect", systemImage: "xmark", role: .close) { close() }
         }
     }
@@ -666,5 +672,68 @@ private struct ConnectionBadge: View {
         let size = "\(Int(model.remoteSize.width))×\(Int(model.remoteSize.height))"
         let codec = model.isHighPerformance ? "HEVC 4:4:4" : "VNC"
         return "\(codec) · \(size) · \(model.framesPerSecond) fps"
+    }
+}
+
+/// Always-visible bolt: shows whether High Performance is running and turns it on or off for this Mac.
+private struct PerformanceButton: View {
+    let model: SessionModel
+    let showInfo: () -> Void
+
+    private enum State { case active, trying, fellBack, off }
+
+    private var state: State {
+        guard model.wantsHighPerformance else { return .off }
+        if model.isHighPerformance { return model.phase == .connected ? .active : .trying }
+        return .fellBack
+    }
+
+    var body: some View {
+        Button {
+            model.setHighPerformance(!model.wantsHighPerformance)
+            showInfo()
+        } label: {
+            Label(title, systemImage: symbol)
+                .foregroundStyle(tint)
+                .symbolEffect(.pulse, isActive: state == .trying)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .accessibilityValue(detail)
+        .accessibilityHint(model.wantsHighPerformance ? "Turns High Performance off and reconnects" : "Turns High Performance on and reconnects")
+        .contextMenu {
+            Text(detail)
+            if let reason = model.fallbackReason, state == .fellBack { Text(reason) }
+            Button("Connection Info", systemImage: "gauge.with.dots.needle.67percent", action: showInfo)
+        }
+    }
+
+    private var symbol: String {
+        switch state {
+        case .active, .trying: "bolt.fill"
+        case .fellBack: "bolt.trianglebadge.exclamationmark.fill"
+        case .off: "bolt.slash"
+        }
+    }
+
+    private var tint: Color {
+        switch state {
+        case .active: .yellow
+        case .trying: .yellow.opacity(0.7)
+        case .fellBack: .orange
+        case .off: .secondary
+        }
+    }
+
+    private var title: String {
+        model.wantsHighPerformance ? "Turn Off High Performance" : "Turn On High Performance"
+    }
+
+    private var detail: String {
+        switch state {
+        case .active: "High Performance on"
+        case .trying: "Starting High Performance"
+        case .fellBack: "High Performance unavailable, using standard"
+        case .off: "High Performance off"
+        }
     }
 }
