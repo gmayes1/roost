@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="spill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFB45C" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#FF6A8A" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path d="M292 806 H732 L912 968 H112 Z" fill="url(#spill)"/>
+</svg>
