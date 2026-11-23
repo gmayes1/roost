@@ -694,10 +694,11 @@ private struct PerformanceButton: View {
             showInfo()
         } label: {
             Label(title, systemImage: symbol)
-                .foregroundStyle(tint)
                 .symbolEffect(.pulse, isActive: state == .trying)
                 .contentTransition(.symbolEffect(.replace))
         }
+        .tint(tint)
+        .buttonStyle(.glassProminent)
         .accessibilityValue(detail)
         .accessibilityHint(model.wantsHighPerformance ? "Turns High Performance off and reconnects" : "Turns High Performance on and reconnects")
         .contextMenu {
@@ -720,7 +721,7 @@ private struct PerformanceButton: View {
         case .active: .yellow
         case .trying: .yellow.opacity(0.7)
         case .fellBack: .orange
-        case .off: .secondary
+        case .off: .gray
         }
     }
 
