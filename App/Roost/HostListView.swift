@@ -17,6 +17,10 @@ struct HostListView: View {
                     } label: {
                         HostRow(host: host)
                     }
+                    .contextMenu {
+                        Button("Edit", systemImage: "pencil") { editing = HostDraft(host) }
+                        Button("Delete", systemImage: "trash", role: .destructive) { hostToDelete = host }
+                    }
                     .swipeActions(edge: .trailing) {
                         Button("Delete", systemImage: "trash", role: .destructive) {
                             hostToDelete = host
@@ -109,7 +113,15 @@ private struct HostRow: View {
                 .foregroundStyle(.tint)
                 .frame(width: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text(host.name).font(.headline)
+                HStack(spacing: 6) {
+                    Text(host.name).font(.headline)
+                    if host.highPerformance {
+                        Image(systemName: "bolt.fill")
+                            .font(.caption)
+                            .foregroundStyle(.yellow)
+                            .accessibilityLabel("High Performance")
+                    }
+                }
                 Text(host.address).font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer()
@@ -153,6 +165,7 @@ struct HostDraft: Identifiable {
 private struct HostEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: HostDraft
+    @State private var showOptions = false
     let onSave: (HostDraft) -> Void
 
     init(draft: HostDraft, onSave: @escaping (HostDraft) -> Void) {
@@ -169,17 +182,10 @@ private struct HostEditor: View {
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    TextField("Port", value: $draft.port, format: .number.grouping(.never))
-                        .keyboardType(.numberPad)
                 } header: {
                     Text("Mac")
                 } footer: {
-                    Text("Use the Mac's Tailscale name to connect from anywhere. Screen Sharing must be on in System Settings → General → Sharing.")
-                }
-                Section {
-                    Toggle("High Performance", isOn: $draft.highPerformance)
-                } footer: {
-                    Text("Smooth HEVC video, audio, and a desktop that resizes to fit the Duo. Needs an Apple silicon Mac on macOS 14 or later. Turn off to use standard Screen Sharing.")
+                    Text("Its Tailscale name works from anywhere.")
                 }
                 Section {
                     TextField("Username", text: $draft.username, prompt: Text("Mac account name"))
@@ -191,7 +197,28 @@ private struct HostEditor: View {
                 } header: {
                     Text("Mac Login")
                 } footer: {
-                    Text("Your password is stored in this iPhone's Keychain and only sent, encrypted, to this Mac.")
+                    Text("Kept in this iPhone's Keychain.")
+                }
+                Section {
+                    DisclosureGroup("Options", isExpanded: $showOptions) {
+                        Toggle(isOn: $draft.highPerformance) {
+                            Label {
+                                Text("High Performance")
+                                Text("Smooth HEVC video and sound. Apple silicon Mac, macOS 14 or later.")
+                            } icon: {
+                                Image(systemName: "bolt.fill").foregroundStyle(.yellow)
+                            }
+                        }
+                        LabeledContent("Port") {
+                            TextField("Port", value: $draft.port, format: .number.grouping(.never))
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                        }
+                    }
+                } footer: {
+                    if showOptions {
+                        Text("Screen Sharing must be on in System Settings → General → Sharing.")
+                    }
                 }
             }
             .navigationTitle(draft.existing == nil ? "Add Mac" : "Edit Mac")

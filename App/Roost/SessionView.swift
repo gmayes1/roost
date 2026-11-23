@@ -1,5 +1,6 @@
 import RoostKit
 import SwiftUI
+import TipKit
 import UIKit
 
 struct SessionView: View {
@@ -37,6 +38,7 @@ struct SessionView: View {
     @State private var trackpad = Trackpad()
     @State private var wheel = ScrollAccumulator()
     @State private var fillSize = CGSize.zero
+    @State private var showArrows = false
     @FocusState private var focus: Focus?
 
     private enum Focus: Hashable { case canvas, keyboard }
@@ -188,19 +190,17 @@ struct SessionView: View {
                     .fill(.white.opacity(0.07))
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .strokeBorder(.white.opacity(0.12), lineWidth: 1)
-                Text("Tap to click · two fingers to scroll or right-click · tap, then drag")
-                    .font(.caption)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.7)
-                .foregroundStyle(.white.opacity(0.35))
-                .padding()
-                .allowsHitTesting(false)
+                TipView(TrackpadTip())
+                    .tipBackground(.white.opacity(0.06))
+                    .padding(10)
             }
             .contentShape(.rect)
             .gesture(
                 SpatialEventGesture()
-                    .onChanged { events in feedTrackpad(events, padWidth: size.width, screenSize: screenSize) }
+                    .onChanged { events in
+                        TrackpadTip.used = true
+                        feedTrackpad(events, padWidth: size.width, screenSize: screenSize)
+                    }
                     .onEnded { events in feedTrackpad(events, padWidth: size.width, screenSize: screenSize, ending: true) }
             )
         }
@@ -209,28 +209,34 @@ struct SessionView: View {
         .frame(width: size.width, height: size.height)
     }
 
+    /// Keys most sessions need, with arrows one tap away so the strip fits the outer screen without scrolling.
     private var keyStrip: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 6) {
-                keyButton("esc") { model.tap(Keysym.escape, modifiers: takeStickyModifiers()) }
-                keyButton("tab") { model.tap(Keysym.tab, modifiers: takeStickyModifiers()) }
-                modifierToggle("⌘", Keysym.command)
-                modifierToggle("⌥", Keysym.option)
-                modifierToggle("⌃", Keysym.control)
-                modifierToggle("⇧", Keysym.shift)
+        HStack(spacing: 6) {
+            if showArrows {
+                Button("Back", systemImage: "chevron.left") {
+                    withAnimation(.snappy) { showArrows = false }
+                }
+                .labelStyle(.iconOnly)
                 keyButton("←") { model.tap(Keysym.left, modifiers: takeStickyModifiers()) }
                 keyButton("↑") { model.tap(Keysym.up, modifiers: takeStickyModifiers()) }
                 keyButton("↓") { model.tap(Keysym.down, modifiers: takeStickyModifiers()) }
                 keyButton("→") { model.tap(Keysym.right, modifiers: takeStickyModifiers()) }
-                Button("Keyboard", systemImage: focus == .keyboard ? "keyboard.chevron.compact.down" : "keyboard") {
-                    focus = focus == .keyboard ? .canvas : .keyboard
+            } else {
+                keyButton("esc") { model.tap(Keysym.escape, modifiers: takeStickyModifiers()) }
+                modifierToggle("⌘", Keysym.command)
+                modifierToggle("⌥", Keysym.option)
+                modifierToggle("⌃", Keysym.control)
+                modifierToggle("⇧", Keysym.shift)
+                Button("Arrow Keys", systemImage: "arrow.up.and.down.and.arrow.left.and.right") {
+                    withAnimation(.snappy) { showArrows = true }
                 }
                 .labelStyle(.iconOnly)
             }
-            .buttonStyle(.glass)
-            .padding(.horizontal, 12)
         }
-        .scrollIndicators(.hidden)
+        .buttonStyle(.glass)
+        .controlSize(.large)
+        .transition(.blurReplace)
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: Trackpad
@@ -304,14 +310,19 @@ struct SessionView: View {
         .visibilityPriority(.high)
 
         ToolbarItem {
-            Button("Right Click", systemImage: "cursorarrow.rays") {
-                model.click(at: model.pointer, button: .right)
+            PerformanceButton(model: model) {
+                withAnimation(.snappy) { showInfo = true }
             }
+            .popoverTip(BoltTip())
         }
+        .visibilityPriority(ToolbarItemVisibilityPriority(higherThan: .high))
 
         ToolbarOverflowMenu {
             Button("Connection Info", systemImage: "gauge.with.dots.needle.67percent") {
                 withAnimation(.snappy) { showInfo.toggle() }
+            }
+            Button("Right Click", systemImage: "cursorarrow.rays") {
+                model.click(at: model.pointer, button: .right)
             }
             Button("Refresh Screen", systemImage: "arrow.clockwise") {
                 model.refresh()
@@ -322,7 +333,7 @@ struct SessionView: View {
                     offset = .zero
                 }
             }
-            Divider()
+            Menu("Clipboard", systemImage: "doc.on.clipboard") {
             Button("Paste iPhone Clipboard on Mac", systemImage: "doc.on.clipboard") {
                 if let text = UIPasteboard.general.string {
                     model.sendClipboard(text)
@@ -333,7 +344,8 @@ struct SessionView: View {
                 UIPasteboard.general.string = model.remoteClipboard
             }
             .disabled(model.remoteClipboard == nil)
-            Divider()
+            }
+            Menu("Mac Shortcuts", systemImage: "command") {
             Button("Spotlight", systemImage: "magnifyingglass") {
                 model.tap(0x20, modifiers: [Keysym.command])
             }
@@ -346,11 +358,6 @@ struct SessionView: View {
             Button("Force Quit…", systemImage: "xmark.octagon") {
                 model.tap(Keysym.escape, modifiers: [Keysym.command, Keysym.option])
             }
-        }
-
-        ToolbarItem(placement: .topBarPinnedTrailing) {
-            PerformanceButton(model: model) {
-                withAnimation(.snappy) { showInfo = true }
             }
         }
 
@@ -737,4 +744,18 @@ private struct PerformanceButton: View {
         case .off: "High Performance off"
         }
     }
+}
+
+struct BoltTip: Tip {
+    var title: Text { Text("High Performance") }
+    var message: Text? { Text("Yellow means smooth HEVC video is running. Tap to switch modes; touch and hold for details.") }
+    var image: Image? { Image(systemName: "bolt.fill") }
+}
+
+struct TrackpadTip: Tip {
+    @Parameter static var used: Bool = false
+    var title: Text { Text("Trackpad") }
+    var message: Text? { Text("Tap to click. Two fingers scroll or right-click. Tap, then drag to move things. Pinch to zoom.") }
+    var image: Image? { Image(systemName: "hand.point.up.left") }
+    var rules: [Rule] { #Rule(Self.$used) { $0 == false } }
 }

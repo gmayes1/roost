@@ -1,8 +1,13 @@
 import SwiftData
 import SwiftUI
+import TipKit
 
 @main
 struct RoostApp: App {
+    init() {
+        try? Tips.configure([.displayFrequency(.immediate)])
+    }
+
     var body: some Scene {
         WindowGroup {
             HostListView()

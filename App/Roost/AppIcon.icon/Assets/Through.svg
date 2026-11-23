@@ -1,21 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#5B3BFF"/>
-      <stop offset="0.45" stop-color="#E9489F"/>
-      <stop offset="0.8" stop-color="#FF8A3D"/>
-      <stop offset="1" stop-color="#FFD27A"/>
+      <stop offset="0" stop-color="#3F2BD9"/>
+      <stop offset="0.38" stop-color="#B23BC8"/>
+      <stop offset="0.68" stop-color="#FF6A6A"/>
+      <stop offset="0.88" stop-color="#FFB058"/>
+      <stop offset="1" stop-color="#FFE3A3"/>
     </linearGradient>
-    <radialGradient id="sun" cx="0.5" cy="0.92" r="0.55">
-      <stop offset="0" stop-color="#FFF3C4" stop-opacity="0.95"/>
-      <stop offset="1" stop-color="#FFF3C4" stop-opacity="0"/>
+    <radialGradient id="core" cx="0.5" cy="1" r="0.7">
+      <stop offset="0" stop-color="#FFF8E6" stop-opacity="1"/>
+      <stop offset="0.35" stop-color="#FFE0A0" stop-opacity="0.7"/>
+      <stop offset="1" stop-color="#FFB058" stop-opacity="0"/>
     </radialGradient>
-    <clipPath id="arch"><path d="M292 808 V500 A220 220 0 0 1 732 500 V808 Z"/></clipPath>
+    <clipPath id="arch"><path d="M270 862 V440 A242 242 0 0 1 754 440 V862 Z"/></clipPath>
   </defs>
   <g clip-path="url(#arch)">
-    <rect x="280" y="270" width="464" height="550" fill="url(#sky)"/>
-    <rect x="280" y="270" width="464" height="550" fill="url(#sun)"/>
-    <path d="M280 716 C350 688 410 700 470 676 C540 648 600 690 660 670 C700 656 724 662 744 666 V820 H280 Z" fill="#5A1E62"/>
-    <path d="M280 760 C360 730 450 752 530 736 C610 720 680 744 744 732 V820 H280 Z" fill="#2E0F45"/>
+    <rect x="260" y="180" width="504" height="700" fill="url(#sky)"/>
+    <rect x="260" y="180" width="504" height="700" fill="url(#core)"/>
   </g>
 </svg>
