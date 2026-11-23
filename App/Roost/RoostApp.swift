@@ -18,6 +18,7 @@ final class SavedHost {
     var port: Int
     var username: String
     var lastConnected: Date?
+    var highPerformance: Bool = true
 
     init(name: String, address: String, port: Int = 5900, username: String) {
         self.name = name

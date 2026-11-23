@@ -87,9 +87,11 @@ struct HostListView: View {
             existing.address = draft.address
             existing.port = draft.port
             existing.username = draft.username
+            existing.highPerformance = draft.highPerformance
             host = existing
         } else {
             host = SavedHost(name: draft.name, address: draft.address, port: draft.port, username: draft.username)
+            host.highPerformance = draft.highPerformance
             context.insert(host)
         }
         Keychain.setPassword(draft.password, for: host.keychainAccount)
@@ -128,6 +130,7 @@ struct HostDraft: Identifiable {
     var port = 5900
     var username = ""
     var password = ""
+    var highPerformance = true
 
     init() {}
 
@@ -138,6 +141,7 @@ struct HostDraft: Identifiable {
         port = host.port
         username = host.username
         password = Keychain.password(for: host.keychainAccount) ?? ""
+        highPerformance = host.highPerformance
     }
 
     var isValid: Bool {
@@ -170,6 +174,11 @@ private struct HostEditor: View {
                     Text("Mac")
                 } footer: {
                     Text("Use the Mac's Tailscale name to connect from anywhere. Screen Sharing must be on in System Settings → General → Sharing.")
+                }
+                Section {
+                    Toggle("High Performance", isOn: $draft.highPerformance)
+                } footer: {
+                    Text("Smooth HEVC video, audio, and a desktop that resizes to fit the Duo. Needs an Apple silicon Mac on macOS 14 or later. Turn off to use standard Screen Sharing.")
                 }
                 Section {
                     TextField("Username", text: $draft.username, prompt: Text("Mac account name"))
