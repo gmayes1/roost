@@ -13,67 +13,56 @@ public final class HPMediaSocket: @unchecked Sendable {
 
     public let datagrams: AsyncStream<[UInt8]>
     private let continuation: AsyncStream<[UInt8]>.Continuation
-    private let connection: NWConnection
-    private let queue: DispatchQueue
+    private let outbound: AsyncStream<[UInt8]>.Continuation
+    private let outboundQueue: AsyncStream<[UInt8]>
+    private let lock = NSLock()
+    private var connection: NetworkConnection<UDP>?
+    private var tasks: [Task<Void, Never>] = []
 
     /// Binds local `port` and targets `host:port`.
     public init(host: String, port: UInt16) {
-        let udp = NWProtocolUDP.Options()
-        let parameters = NWParameters(dtls: nil, udp: udp)
-        parameters.allowLocalEndpointReuse = true
-        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.any), port: NWEndpoint.Port(rawValue: port)!)
-        let ip = parameters.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options
-        ip?.version = .v4
-        connection = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: parameters)
-        queue = DispatchQueue(label: "roost.media.\(port)", qos: .userInteractive)
+        let nwPort = NWEndpoint.Port(rawValue: port)!
+        connection = NetworkConnection(
+            to: .hostPort(host: NWEndpoint.Host(host), port: nwPort),
+            using: .parameters { UDP { IP().version(.v4) } }
+                .localPort(nwPort)
+                .localEndpointReuseAllowed(true)
+        )
         (datagrams, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(4096))
+        (outboundQueue, outbound) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(256))
     }
 
+    /// Starts receiving and sending. The connection itself starts with the first send or receive.
     public func start() async throws {
-        try await withCheckedThrowingContinuation { (resume: CheckedContinuation<Void, Error>) in
-            let once = OnceFlag()
-            connection.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    once.run { resume.resume() }
-                case .failed(let error), .waiting(let error):
-                    once.run { resume.resume(throwing: Failure.failed(error.localizedDescription)) }
-                case .cancelled:
-                    once.run { resume.resume(throwing: Failure.failed("cancelled")) }
-                default:
-                    break
-                }
+        guard let connection = lock.withLock({ self.connection }) else { throw Failure.failed("closed") }
+        let continuation = continuation
+        let receiver = Task {
+            while !Task.isCancelled {
+                guard let message = try? await connection.receive() else { break }
+                if !message.content.isEmpty { continuation.yield([UInt8](message.content)) }
             }
-            connection.start(queue: queue)
+            continuation.finish()
         }
-        receiveNext()
+        let sender = Task { [outboundQueue] in
+            for await bytes in outboundQueue {
+                try? await connection.send(bytes)
+            }
+        }
+        lock.withLock { tasks = [receiver, sender] }
     }
 
-    private func receiveNext() {
-        connection.receiveMessage { [weak self] data, _, _, error in
-            guard let self else { return }
-            if let data, !data.isEmpty { self.continuation.yield([UInt8](data)) }
-            if error == nil { self.receiveNext() } else { self.continuation.finish() }
-        }
-    }
-
+    /// Queues a datagram; sends stay in order.
     public func send(_ bytes: [UInt8]) {
-        connection.send(content: Data(bytes), completion: .idempotent)
+        outbound.yield(bytes)
     }
 
     public func close() {
-        connection.cancel()
+        let tasks = lock.withLock {
+            defer { self.tasks = []; connection = nil }
+            return self.tasks
+        }
+        tasks.forEach { $0.cancel() }
+        outbound.finish()
         continuation.finish()
-    }
-}
-
-private final class OnceFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var done = false
-    func run(_ body: () -> Void) {
-        lock.lock(); defer { lock.unlock() }
-        guard !done else { return }
-        done = true
-        body()
     }
 }

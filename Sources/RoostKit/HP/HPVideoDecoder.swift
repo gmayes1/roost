@@ -171,6 +171,7 @@ public final class HPVideoDecoder {
 
         let result = Result()
         var infoFlags: VTDecodeInfoFlags = []
+        roostSignposter.emitEvent("Submit HEVC", "tile \(tile)")
         status = VTDecompressionSessionDecodeFrame(
             session, sampleBuffer: sample, flags: [], infoFlagsOut: &infoFlags
         ) { s, f, image, _, _ in

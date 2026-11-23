@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 
 /// BGRA (32-bit little-endian, red shift 16) framebuffer that mirrors the remote screen.
@@ -25,65 +26,69 @@ final class Framebuffer {
         return (x0, y0, x1 - x0, y1 - y0)
     }
 
-    /// Copies `bytes` (rows of `w` 4-byte pixels) into the rectangle.
+    /// Runs `body` with a vImage view of the rectangle (already clamped) inside the framebuffer.
+    private func withBuffer<R>(x: Int, y: Int, w: Int, h: Int, _ body: (inout vImage_Buffer) -> R) -> R {
+        pixels.withUnsafeMutableBytes { raw in
+            var buffer = vImage_Buffer(
+                data: raw.baseAddress! + (y * width + x) * 4,
+                height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: width * 4
+            )
+            return body(&buffer)
+        }
+    }
+
+    /// Copies `bytes` (rows of `w` 4-byte pixels) into the rectangle and makes it opaque.
     func blit(_ bytes: [UInt8], x: Int, y: Int, w: Int, h: Int) {
-        let rowBytes = w * 4
-        bytes.withUnsafeBufferPointer { src in
-            pixels.withUnsafeMutableBufferPointer { dst in
-                for row in 0..<h where y + row < height {
-                    let visible = min(w, width - x) * 4
-                    guard visible > 0 else { continue }
-                    let from = src.baseAddress! + row * rowBytes
-                    let to = dst.baseAddress! + ((y + row) * width + x) * 4
-                    to.update(from: from, count: visible)
-                    var alpha = 3
-                    while alpha < visible {
-                        to[alpha] = 255
-                        alpha += 4
-                    }
-                }
+        guard let (cx, cy, cw, ch) = clamp(x: x, y: y, w: w, h: h), cx == x, cy == y else { return }
+        bytes.withUnsafeBytes { src in
+            var source = vImage_Buffer(
+                data: UnsafeMutableRawPointer(mutating: src.baseAddress!),
+                height: vImagePixelCount(ch), width: vImagePixelCount(cw), rowBytes: w * 4
+            )
+            withBuffer(x: cx, y: cy, w: cw, h: ch) { dest in
+                _ = vImageCopyBuffer(&source, &dest, 4, vImage_Flags(kvImageNoFlags))
+                _ = vImageOverwriteChannelsWithScalar_ARGB8888(255, &dest, &dest, 0x1, vImage_Flags(kvImageNoFlags))
             }
         }
     }
 
     func fill(x: Int, y: Int, w: Int, h: Int, pixel: (UInt8, UInt8, UInt8)) {
         guard let (x, y, w, h) = clamp(x: x, y: y, w: w, h: h) else { return }
-        pixels.withUnsafeMutableBufferPointer { dst in
-            for row in y..<(y + h) {
-                var offset = (row * width + x) * 4
-                for _ in 0..<w {
-                    dst[offset] = pixel.0
-                    dst[offset + 1] = pixel.1
-                    dst[offset + 2] = pixel.2
-                    dst[offset + 3] = 255
-                    offset += 4
-                }
-            }
+        let color: [UInt8] = [pixel.0, pixel.1, pixel.2, 255]
+        withBuffer(x: x, y: y, w: w, h: h) { dest in
+            _ = vImageBufferFill_ARGB8888(&dest, color, vImage_Flags(kvImageNoFlags))
         }
     }
 
     func copyRect(fromX: Int, fromY: Int, x: Int, y: Int, w: Int, h: Int) {
         guard fromX >= 0, fromY >= 0, fromX + w <= width, fromY + h <= height,
               x >= 0, y >= 0, x + w <= width, y + h <= height else { return }
-        let rows = Array(0..<h)
-        let ordered = fromY < y ? rows.reversed() : rows
-        pixels.withUnsafeMutableBufferPointer { buffer in
-            for row in ordered {
-                let from = buffer.baseAddress! + ((fromY + row) * width + fromX) * 4
-                let to = buffer.baseAddress! + ((y + row) * width + x) * 4
-                to.update(from: from, count: w * 4)
+        let overlaps = abs(fromX - x) < w && abs(fromY - y) < h
+        guard !overlaps else {
+            let rows = Array(0..<h)
+            let ordered = fromY < y ? rows.reversed() : rows
+            pixels.withUnsafeMutableBytes { buffer in
+                for row in ordered {
+                    let from = buffer.baseAddress! + ((fromY + row) * width + fromX) * 4
+                    let to = buffer.baseAddress! + ((y + row) * width + x) * 4
+                    to.copyMemory(from: from, byteCount: w * 4)
+                }
             }
+            return
+        }
+        pixels.withUnsafeMutableBytes { raw in
+            var source = vImage_Buffer(data: raw.baseAddress! + (fromY * width + fromX) * 4, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: width * 4)
+            var dest = vImage_Buffer(data: raw.baseAddress! + (y * width + x) * 4, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: width * 4)
+            _ = vImageCopyBuffer(&source, &dest, 4, vImage_Flags(kvImageNoFlags))
         }
     }
 
     func region(x: Int, y: Int, w: Int, h: Int) -> [UInt8] {
         var out = [UInt8](repeating: 0, count: w * h * 4)
-        out.withUnsafeMutableBufferPointer { dst in
-            pixels.withUnsafeBufferPointer { src in
-                for row in 0..<h {
-                    (dst.baseAddress! + row * w * 4)
-                        .update(from: src.baseAddress! + ((y + row) * width + x) * 4, count: w * 4)
-                }
+        out.withUnsafeMutableBytes { dst in
+            var dest = vImage_Buffer(data: dst.baseAddress!, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4)
+            withBuffer(x: x, y: y, w: w, h: h) { source in
+                _ = vImageCopyBuffer(&source, &dest, 4, vImage_Flags(kvImageNoFlags))
             }
         }
         return out
@@ -121,7 +126,14 @@ enum ZRLE {
 
         switch sub {
         case 0:
-            for i in 0..<(w * h) { put(i, try r.cpixel()) }
+            let packed = try r.bytes(w * h * 3)
+            packed.withUnsafeBytes { src in
+                tile.withUnsafeMutableBytes { dst in
+                    var source = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: src.baseAddress!), height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 3)
+                    var dest = vImage_Buffer(data: dst.baseAddress!, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4)
+                    _ = vImageConvert_RGB888toRGBA8888(&source, nil, 255, &dest, false, vImage_Flags(kvImageNoFlags))
+                }
+            }
         case 1:
             fb.fill(x: x, y: y, w: w, h: h, pixel: try r.cpixel())
             return
@@ -183,6 +195,12 @@ struct ByteCursor {
         guard offset + 3 <= bytes.count else { throw ZRLE.Failure.truncated }
         defer { offset += 3 }
         return (bytes[offset], bytes[offset + 1], bytes[offset + 2])
+    }
+
+    mutating func bytes(_ count: Int) throws -> ArraySlice<UInt8> {
+        guard offset + count <= bytes.count else { throw ZRLE.Failure.truncated }
+        defer { offset += count }
+        return bytes[offset..<(offset + count)]
     }
 
     mutating func runLength() throws -> Int {

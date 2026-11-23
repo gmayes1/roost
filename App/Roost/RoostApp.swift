@@ -4,15 +4,20 @@ import TipKit
 
 @main
 struct RoostApp: App {
+    static let container: ModelContainer = {
+        do { return try ModelContainer(for: SavedHost.self) } catch { fatalError("Can't open saved Macs: \(error)") }
+    }()
+
     init() {
         try? Tips.configure([.displayFrequency(.immediate)])
+        RoostShortcuts.updateAppShortcutParameters()
     }
 
     var body: some Scene {
         WindowGroup {
             HostListView()
         }
-        .modelContainer(for: SavedHost.self)
+        .modelContainer(Self.container)
     }
 }
 

@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreGraphics
+import Network
 import Observation
 import RoostKit
 import SwiftUI
@@ -51,6 +52,23 @@ enum Backend: Sendable {
         switch self {
         case .vnc(let s): await s.type(text, modifiers: modifiers)
         case .hp(let s): await s.type(text, modifiers: modifiers)
+        }
+    }
+
+    func key(_ keysym: UInt32, down: Bool) async {
+        switch self {
+        case .vnc(let s): await s.key(keysym, down: down)
+        case .hp(let s): await s.key(keysym, down: down)
+        }
+    }
+
+    func pressButton(_ button: RFBSession.MouseButton, at p: CGPoint, down: Bool) async {
+        switch self {
+        case .vnc(let s):
+            if down { await s.press(button, at: p) } else { await s.release(button, at: p) }
+        case .hp(let s):
+            let hpButton: HPPointerButtons = button == .right ? .right : button == .middle ? .middle : .left
+            if down { await s.press(hpButton, at: p) } else { await s.release(hpButton, at: p) }
         }
     }
 
@@ -124,6 +142,17 @@ final class SessionModel: Identifiable {
     /// Whole pictures drawn in the last second.
     private(set) var framesPerSecond = 0
     private(set) var stage = ""
+    /// Modifier keys latched from the key strip; they apply to the next key or click.
+    var stickyModifiers: [UInt32] = []
+    /// Bumped on every click so the view can play a haptic.
+    private(set) var clickCount = 0
+    /// The user asked to capture a connected mouse (pointer lock); `pointerLocked` is what the system granted.
+    var wantsPointerCapture = false
+    var pointerLocked = false
+    /// Set by the session host so close works however the session was presented.
+    @ObservationIgnored var onClose: (() -> Void)?
+    @ObservationIgnored let pictureInPicture = PictureInPicture()
+    @ObservationIgnored private var pathWatcher: Task<Void, Never>?
     @ObservationIgnored private var frameCount = 0
     @ObservationIgnored private var meter: Task<Void, Never>?
     @ObservationIgnored private var listener: Task<Void, Never>?
@@ -154,6 +183,46 @@ final class SessionModel: Identifiable {
         }
         open()
         startMeter()
+        watchNetwork()
+    }
+
+    /// Network.framework path updates: drop a dead session at once when the network goes away, and reconnect
+    /// the moment it comes back instead of waiting out a timeout.
+    private func watchNetwork() {
+        pathWatcher?.cancel()
+        pathWatcher = Task { [weak self] in
+            var wasSatisfied = true
+            for await path in NWPathMonitor() {
+                guard let self, !Task.isCancelled else { return }
+                let satisfied = path.status == .satisfied
+                defer { wasSatisfied = satisfied }
+                guard satisfied != wasSatisfied, self.everConnected, !self.userClosed else { continue }
+                if !satisfied {
+                    self.listener?.cancel()
+                    let old = self.session
+                    self.session = nil
+                    self.phase = .reconnecting
+                    Task { await old?.stop() }
+                } else if self.session == nil, self.isActive {
+                    self.attempts = 0
+                    self.open()
+                }
+            }
+        }
+    }
+
+    func takeStickyModifiers() -> [UInt32] {
+        defer { stickyModifiers.removeAll() }
+        return stickyModifiers
+    }
+
+    func toggleSticky(_ keysym: UInt32) {
+        if stickyModifiers.contains(keysym) { stickyModifiers.removeAll { $0 == keysym } } else { stickyModifiers.append(keysym) }
+    }
+
+    func close() {
+        disconnect()
+        onClose?()
     }
 
     private func startMeter() {
@@ -296,6 +365,8 @@ final class SessionModel: Identifiable {
     func disconnect() {
         userClosed = true
         meter?.cancel()
+        pathWatcher?.cancel()
+        pictureInPicture.stop()
         listener?.cancel()
         let session = session
         self.session = nil
@@ -332,6 +403,7 @@ final class SessionModel: Identifiable {
     func sceneChanged(_ scene: ScenePhase) {
         switch scene {
         case .background:
+            guard !pictureInPicture.isActive else { return }
             isActive = false
             guard session != nil, backgroundTask == .invalid else { return }
             backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Keep Mac session") { [weak self] in
@@ -385,6 +457,7 @@ final class SessionModel: Identifiable {
         case .update(let update):
             frameCount += 1
             display?.apply(update)
+            pictureInPicture.apply(update)
             remoteSize = CGSize(width: update.width, height: update.height)
             hasFrame = true
             revision += 1
@@ -414,6 +487,7 @@ final class SessionModel: Identifiable {
             remoteSize = CGSize(width: width, height: height)
         case .tile(let frame, let row, let canvasWidth, let canvasHeight):
             if row == 0 { frameCount += 1 }
+            pictureInPicture.tile(frame.pixelBuffer, row: row, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
             display?.drawTile(frame.pixelBuffer, row: row, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
             hasFrame = true
             revision += 1
@@ -465,6 +539,7 @@ final class SessionModel: Identifiable {
     func click(at point: CGPoint, button: RFBSession.MouseButton = .left, count: Int = 1) {
         let p = clamp(point)
         pointer = p
+        clickCount += 1
         send { await $0.click(button, at: p, count: count) }
     }
 
@@ -487,6 +562,21 @@ final class SessionModel: Identifiable {
 
     func type(_ text: String, modifiers: [UInt32] = []) {
         send { await $0.type(text, modifiers: modifiers) }
+    }
+
+    func key(_ keysym: UInt32, down: Bool) {
+        send { await $0.key(keysym, down: down) }
+    }
+
+    func button(_ button: RFBSession.MouseButton, down: Bool) {
+        let p = pointer
+        if down { clickCount += 1 }
+        send { await $0.pressButton(button, at: p, down: down) }
+    }
+
+    /// Moves the pointer by a raw mouse delta (captured mouse), in remote pixels.
+    func nudge(dx: CGFloat, dy: CGFloat) {
+        move(to: CGPoint(x: pointer.x + dx, y: pointer.y + dy))
     }
 
     func tap(_ keysym: UInt32, modifiers: [UInt32] = []) {

@@ -7,6 +7,8 @@ struct HostListView: View {
     @State private var editing: HostDraft?
     @State private var hostToDelete: SavedHost?
     @State private var session: SessionModel?
+    @State private var nearby = NearbyMacs()
+    private let requests = ConnectionRequests.shared
 
     var body: some View {
         NavigationStack {
@@ -31,9 +33,28 @@ struct HostListView: View {
                         .tint(.orange)
                     }
                 }
+                let unsaved = nearby.macs.filter { mac in !hosts.contains { $0.name == mac.name } }
+                if !unsaved.isEmpty {
+                    Section("Nearby") {
+                        ForEach(unsaved) { mac in
+                            Button {
+                                Task { await add(mac) }
+                            } label: {
+                                Label(mac.name, systemImage: "wifi")
+                            }
+                        }
+                    }
+                }
+            }
+            .onAppear { nearby.start() }
+            .onDisappear { nearby.stop() }
+            .onChange(of: requests.pending, initial: true) { _, id in
+                guard let id, let host = hosts.first(where: { $0.keychainAccount == id }) else { return }
+                requests.pending = nil
+                connect(host)
             }
             .overlay {
-                if hosts.isEmpty {
+                if hosts.isEmpty, nearby.macs.isEmpty {
                     ContentUnavailableView {
                         Label("No Macs Yet", systemImage: "desktopcomputer")
                     } description: {
@@ -63,9 +84,7 @@ struct HostListView: View {
             } message: { host in
                 Text("\(host.name) and its saved password will be removed from this iPhone.")
             }
-            .fullScreenCover(item: $session) { model in
-                SessionView(model: model)
-            }
+            .background { SessionPresenter(session: $session) }
         }
     }
 
@@ -82,6 +101,14 @@ struct HostListView: View {
         model.onHighPerformanceChange = { host.highPerformance = $0 }
         session = model
         model.connect()
+    }
+
+    /// Starts an editor prefilled from a Mac found on the network; the user adds the login.
+    private func add(_ mac: NearbyMacs.Mac) async {
+        var draft = HostDraft()
+        draft.name = mac.name
+        draft.address = await NearbyMacs.address(of: mac) ?? ""
+        editing = draft
     }
 
     private func save(_ draft: HostDraft) {

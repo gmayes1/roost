@@ -249,6 +249,8 @@ public actor RFBSession {
     private func readFramebufferUpdate() async throws -> Bool {
         _ = try await transport.readUInt8()
         let count = Int(try await transport.readUInt16())
+        let signpost = roostSignposter.beginInterval("VNC update", "\(count) rects")
+        defer { roostSignposter.endInterval("VNC update", signpost) }
         var changed: [(Int, Int, Int, Int)] = []
         var resized = false
         for _ in 0..<count {

@@ -7,15 +7,21 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		03015E259D06C73F5BBCF1AC /* PictureInPicture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FFE5864CF9D887C3431A801 /* PictureInPicture.swift */; };
+		04B585FA87D47450CEB63613 /* NearbyMacs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C0BC01CE85EA0C127DA9A4C /* NearbyMacs.swift */; };
 		0C13DD809C01925F7E8655EE /* SessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EFD96BFCE26D89E2F5292BD /* SessionView.swift */; };
 		17CED9B269C921EDB140882A /* MouseGestures.swift in Sources */ = {isa = PBXBuildFile; fileRef = D86123991A96C5E374C88A8E /* MouseGestures.swift */; };
+		3601204A53CEE06B550CB87C /* SessionPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB37A98E945056DE2E6685B3 /* SessionPresenter.swift */; };
 		3CDC86ADC45711099E28ABB6 /* DecodeProbeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40777E41C01F30A625156988 /* DecodeProbeTests.swift */; };
 		4291BE82855BCD0CD922D282 /* hevc444.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 72FCA4D15752FFE7B056BE6B /* hevc444.mp4 */; };
 		4CC732D4975E948A8E00CBD0 /* MetalSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55BF8CDD473FD2D017920112 /* MetalSurface.swift */; };
+		7A587D04F7DF6175337F8025 /* KeyInputField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0562BA0FA3E1D78709AFAD47 /* KeyInputField.swift */; };
 		8EA9093A02AF0BAD00B71E38 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 82525641BE191DC665B63090 /* AppIcon.icon */; };
 		9FE9C0D412100861FA761499 /* HostListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B2B427DAFB357B36DB2AB12 /* HostListView.swift */; };
 		B4A42E07BB81E302704CD78B /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD8C8883737555E2DE7B6C79 /* Keychain.swift */; };
 		C74382A3E3A92C9375264975 /* hevc420.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 487244F6DFBEA6613AF41F8D /* hevc420.mp4 */; };
+		D25160BF390B076D3F272EF4 /* RoostIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 257771F0571AF50B654E3392 /* RoostIntents.swift */; };
+		DD7899AA3C2CCDE2DE1A8A28 /* HardwareInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 071563A61EB0057304157182 /* HardwareInput.swift */; };
 		EAE46CF8C08A8EC16963D42B /* RoostKit in Frameworks */ = {isa = PBXBuildFile; productRef = 22DC2C9913EDD4F401A7D812 /* RoostKit */; };
 		ECBAECE90D16FF9CE97B098D /* RoostApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A69F012502EE7C2D556B07F7 /* RoostApp.swift */; };
 		FA00BDB057C8E188BE608743 /* HingeObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8CE65041F285C40A63F1EA5 /* HingeObserver.swift */; };
@@ -33,11 +39,16 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		0562BA0FA3E1D78709AFAD47 /* KeyInputField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyInputField.swift; sourceTree = "<group>"; };
+		071563A61EB0057304157182 /* HardwareInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareInput.swift; sourceTree = "<group>"; };
+		257771F0571AF50B654E3392 /* RoostIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoostIntents.swift; sourceTree = "<group>"; };
 		40777E41C01F30A625156988 /* DecodeProbeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecodeProbeTests.swift; sourceTree = "<group>"; };
 		487244F6DFBEA6613AF41F8D /* hevc420.mp4 */ = {isa = PBXFileReference; path = hevc420.mp4; sourceTree = "<group>"; };
 		48D91C8CBF8647B09C73DC25 /* roost */ = {isa = PBXFileReference; lastKnownFileType = folder; name = roost; path = .; sourceTree = SOURCE_ROOT; };
+		4C0BC01CE85EA0C127DA9A4C /* NearbyMacs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyMacs.swift; sourceTree = "<group>"; };
 		55BF8CDD473FD2D017920112 /* MetalSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalSurface.swift; sourceTree = "<group>"; };
 		5EFD96BFCE26D89E2F5292BD /* SessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionView.swift; sourceTree = "<group>"; };
+		6FFE5864CF9D887C3431A801 /* PictureInPicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureInPicture.swift; sourceTree = "<group>"; };
 		72FCA4D15752FFE7B056BE6B /* hevc444.mp4 */ = {isa = PBXFileReference; path = hevc444.mp4; sourceTree = "<group>"; };
 		76764903F0C41339B67FE451 /* Roost.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Roost.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7B2B427DAFB357B36DB2AB12 /* HostListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostListView.swift; sourceTree = "<group>"; };
@@ -45,7 +56,9 @@
 		8E16D942B855407815C7BE3D /* SessionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionModel.swift; sourceTree = "<group>"; };
 		A69F012502EE7C2D556B07F7 /* RoostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoostApp.swift; sourceTree = "<group>"; };
 		A8CE65041F285C40A63F1EA5 /* HingeObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HingeObserver.swift; sourceTree = "<group>"; };
+		BE9CE115F8AF32DCC1842366 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		D86123991A96C5E374C88A8E /* MouseGestures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MouseGestures.swift; sourceTree = "<group>"; };
+		DB37A98E945056DE2E6685B3 /* SessionPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionPresenter.swift; sourceTree = "<group>"; };
 		E7E3E24A4E0565347B4B7E63 /* RoostDeviceTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = RoostDeviceTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		FD8C8883737555E2DE7B6C79 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -111,13 +124,20 @@
 			isa = PBXGroup;
 			children = (
 				82525641BE191DC665B63090 /* AppIcon.icon */,
+				071563A61EB0057304157182 /* HardwareInput.swift */,
 				A8CE65041F285C40A63F1EA5 /* HingeObserver.swift */,
 				7B2B427DAFB357B36DB2AB12 /* HostListView.swift */,
+				BE9CE115F8AF32DCC1842366 /* Info.plist */,
 				FD8C8883737555E2DE7B6C79 /* Keychain.swift */,
+				0562BA0FA3E1D78709AFAD47 /* KeyInputField.swift */,
 				55BF8CDD473FD2D017920112 /* MetalSurface.swift */,
 				D86123991A96C5E374C88A8E /* MouseGestures.swift */,
+				4C0BC01CE85EA0C127DA9A4C /* NearbyMacs.swift */,
+				6FFE5864CF9D887C3431A801 /* PictureInPicture.swift */,
 				A69F012502EE7C2D556B07F7 /* RoostApp.swift */,
+				257771F0571AF50B654E3392 /* RoostIntents.swift */,
 				8E16D942B855407815C7BE3D /* SessionModel.swift */,
+				DB37A98E945056DE2E6685B3 /* SessionPresenter.swift */,
 				5EFD96BFCE26D89E2F5292BD /* SessionView.swift */,
 			);
 			name = Roost;
@@ -241,13 +261,19 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DD7899AA3C2CCDE2DE1A8A28 /* HardwareInput.swift in Sources */,
 				FA00BDB057C8E188BE608743 /* HingeObserver.swift in Sources */,
 				9FE9C0D412100861FA761499 /* HostListView.swift in Sources */,
+				7A587D04F7DF6175337F8025 /* KeyInputField.swift in Sources */,
 				B4A42E07BB81E302704CD78B /* Keychain.swift in Sources */,
 				4CC732D4975E948A8E00CBD0 /* MetalSurface.swift in Sources */,
 				17CED9B269C921EDB140882A /* MouseGestures.swift in Sources */,
+				04B585FA87D47450CEB63613 /* NearbyMacs.swift in Sources */,
+				03015E259D06C73F5BBCF1AC /* PictureInPicture.swift in Sources */,
 				ECBAECE90D16FF9CE97B098D /* RoostApp.swift in Sources */,
+				D25160BF390B076D3F272EF4 /* RoostIntents.swift in Sources */,
 				FDE03A188A4337362D842396 /* SessionModel.swift in Sources */,
+				3601204A53CEE06B550CB87C /* SessionPresenter.swift in Sources */,
 				0C13DD809C01925F7E8655EE /* SessionView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -335,6 +361,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = App/Roost/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Roost;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Roost connects to Macs on your network to share their screens.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -455,6 +482,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = App/Roost/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Roost;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Roost connects to Macs on your network to share their screens.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

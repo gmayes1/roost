@@ -126,6 +126,8 @@ public final class RemoteDisplay {
     // MARK: Uploads
 
     public func apply(_ update: FrameUpdate) {
+        let signpost = roostSignposter.beginInterval("Upload rects")
+        defer { roostSignposter.endInterval("Upload rects", signpost) }
         waitForGPU()
         if screenTexture?.width != update.width || screenTexture?.height != update.height {
             screenTexture = makeTexture(width: update.width, height: update.height, replacing: screenTexture)
@@ -147,6 +149,8 @@ public final class RemoteDisplay {
     /// Rows past `canvasHeight` are padding and are not drawn.
     public func drawTile(_ pixelBuffer: CVPixelBuffer, row: Int, canvasWidth: Int, canvasHeight: Int) {
         guard CVPixelBufferGetPlaneCount(pixelBuffer) == 2 else { return }
+        let signpost = roostSignposter.beginInterval("Convert tile", "row \(row)")
+        defer { roostSignposter.endInterval("Convert tile", signpost) }
         waitForGPU()
         if screenTexture?.width != canvasWidth || screenTexture?.height != canvasHeight {
             screenTexture = makeTexture(width: canvasWidth, height: canvasHeight, replacing: screenTexture)
@@ -247,7 +251,15 @@ public final class RemoteDisplay {
     public func draw(in layer: CAMetalLayer, placement: Placement) {
         guard screenTexture != nil, layer.drawableSize.width > 0, layer.drawableSize.height > 0,
               let drawable = layer.nextDrawable() else { return }
-        encodeFrame(into: drawable.texture, scale: layer.contentsScale, placement: placement)
+        draw(to: drawable, scale: layer.contentsScale, placement: placement)
+    }
+
+    /// Encodes and presents one frame into a drawable handed out by a `CAMetalDisplayLink`.
+    public func draw(to drawable: CAMetalDrawable, scale: CGFloat, placement: Placement) {
+        guard screenTexture != nil else { return }
+        let signpost = roostSignposter.beginInterval("Draw")
+        defer { roostSignposter.endInterval("Draw", signpost) }
+        encodeFrame(into: drawable.texture, scale: scale, placement: placement)
         queue.waitForDrawable(drawable)
         queue.commit([commandBuffer])
         submitted += 1

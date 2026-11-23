@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// Buffered, ordered byte stream over a TCP connection.
+/// Buffered, ordered byte stream over a TCP `NetworkConnection`.
 actor Transport {
     enum Failure: Error, LocalizedError {
         case closed
@@ -15,39 +15,24 @@ actor Transport {
         }
     }
 
-    private let connection: NWConnection
+    private var connection: NetworkConnection<TCP>?
     private var buffer: [UInt8] = []
     private var cursor = 0
 
     init(host: String, port: UInt16) {
-        let tcp = NWProtocolTCP.Options()
-        tcp.noDelay = true
-        tcp.enableKeepalive = true
-        let parameters = NWParameters(tls: nil, tcp: tcp)
-        connection = NWConnection(
-            host: NWEndpoint.Host(host),
-            port: NWEndpoint.Port(rawValue: port) ?? 5900,
-            using: parameters
-        )
+        connection = NetworkConnection(
+            to: .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? 5900)
+        ) {
+            TCP()
+                .noDelay(true)
+                .keepalive(idleTimeInSeconds: 30, count: 4, intervalInSeconds: 10)
+        }
     }
 
+    /// Starts the connection by waiting for the host's first bytes (RFB hosts speak first), so an unreachable
+    /// Mac fails here with a readable reason.
     func open() async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let once = Once()
-            connection.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    once.run { continuation.resume() }
-                case .failed(let error), .waiting(let error):
-                    once.run { continuation.resume(throwing: Failure.connectionFailed(Transport.describe(error))) }
-                case .cancelled:
-                    once.run { continuation.resume(throwing: Failure.closed) }
-                default:
-                    break
-                }
-            }
-            connection.start(queue: .global(qos: .userInitiated))
-        }
+        try await fill()
     }
 
     nonisolated static func describe(_ error: NWError) -> String {
@@ -72,13 +57,13 @@ actor Transport {
         return out
     }
 
-    /// Closes with a reset instead of a FIN, so the host tears its session down at once.
+    /// Drops the connection at once, so the host tears its session down.
     func abort() {
-        connection.forceCancel()
+        connection = nil
     }
 
     func close() {
-        connection.cancel()
+        connection = nil
     }
 
     func read(_ count: Int) async throws -> [UInt8] {
@@ -109,48 +94,27 @@ actor Transport {
     func readInt32() async throws -> Int32 { Int32(bitPattern: try await readUInt32()) }
 
     func write(_ bytes: [UInt8]) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            connection.send(content: Data(bytes), completion: .contentProcessed { error in
-                if let error {
-                    continuation.resume(throwing: Failure.connectionFailed(error.localizedDescription))
-                } else {
-                    continuation.resume()
-                }
-            })
+        guard let connection else { throw Failure.closed }
+        do {
+            try await connection.send(bytes)
+        } catch let error as NWError {
+            throw Failure.connectionFailed(Self.describe(error))
         }
     }
 
     private func fill() async throws {
-        let chunk: Data = try await withCheckedThrowingContinuation { continuation in
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { data, _, isComplete, error in
-                if let error {
-                    continuation.resume(throwing: Failure.connectionFailed(error.localizedDescription))
-                } else if let data, !data.isEmpty {
-                    continuation.resume(returning: data)
-                } else if isComplete {
-                    continuation.resume(throwing: Failure.closed)
-                } else {
-                    continuation.resume(returning: Data())
-                }
-            }
+        guard let connection else { throw Failure.closed }
+        let message: (content: Data, metadata: TCP.Metadata)
+        do {
+            message = try await connection.receive(atLeast: 1, atMost: 1 << 20)
+        } catch let error as NWError {
+            throw Failure.connectionFailed(Self.describe(error))
         }
+        if message.content.isEmpty, message.metadata.endOfStream { throw Failure.closed }
         if cursor > 0, cursor == buffer.count {
             buffer.removeAll(keepingCapacity: true)
             cursor = 0
         }
-        buffer.append(contentsOf: chunk)
-    }
-}
-
-private final class Once: @unchecked Sendable {
-    private let lock = NSLock()
-    private var done = false
-
-    func run(_ body: () -> Void) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard !done else { return }
-        done = true
-        body()
+        buffer.append(contentsOf: message.content)
     }
 }

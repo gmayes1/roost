@@ -19,6 +19,14 @@ targets:
       - App/Roost
     dependencies:
       - package: RoostKit
+    info:
+      path: App/Roost/Info.plist
+      properties:
+        CADisableMinimumFrameDurationOnPhone: true
+        NSBonjourServices:
+          - _rfb._tcp
+        UIBackgroundModes:
+          - audio
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.maderastudios.roost

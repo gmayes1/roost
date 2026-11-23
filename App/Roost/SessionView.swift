@@ -20,7 +20,6 @@ struct SessionView: View {
         }
     }
 
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Bindable var model: SessionModel
 
@@ -32,8 +31,9 @@ struct SessionView: View {
     @State private var offsetAtGestureStart: CGSize?
     @State private var touch: TouchTracking?
     @State private var magnifying = false
-    @State private var keyboardText = SessionView.sentinel
-    @State private var stickyModifiers: [UInt32] = []
+    @State private var softKeyboard = false
+    @State private var hardware = HardwareInput()
+    @State private var mouseConnected = false
     @State private var posture: DuoPosture = .unknown
     @State private var trackpad = Trackpad()
     @State private var wheel = ScrollAccumulator()
@@ -42,7 +42,6 @@ struct SessionView: View {
     @FocusState private var focus: Focus?
 
     private enum Focus: Hashable { case canvas, keyboard }
-    private static let sentinel = String(repeating: " ", count: 16)
 
     var body: some View {
         NavigationStack {
@@ -85,7 +84,24 @@ struct SessionView: View {
             } message: { error in
                 Text(error.message)
             }
-            .onAppear { focus = .canvas }
+            .onAppear {
+                focus = .canvas
+                hardware.onMouseConnectionChange = { mouseConnected = $0 }
+                hardware.start(model: model)
+            }
+            .onDisappear { hardware.stop() }
+            .onChange(of: scenePhase) {
+                if scenePhase != .active { hardware.releaseHeldKeys() }
+            }
+            .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: model.clickCount)
+            .sensoryFeedback(.selection, trigger: model.wantsHighPerformance)
+            .sensoryFeedback(trigger: model.phase) { old, new in
+                switch new {
+                case .connected: .success
+                case .disconnected where old == .connected: .error
+                default: nil
+                }
+            }
             .onChange(of: posture) {
                 zoom = 1
                 offset = .zero
@@ -130,6 +146,7 @@ struct SessionView: View {
         return ZStack {
             Color.black
             if let display = model.display, model.hasFrame {
+                PictureInPictureLayer(pip: model.pictureInPicture)
                 MetalSurface(display: display, placement: placement(layout), revision: model.revision)
                 if model.cursor == nil {
                     fallbackCursor(layout)
@@ -217,12 +234,12 @@ struct SessionView: View {
                     withAnimation(.snappy) { showArrows = false }
                 }
                 .labelStyle(.iconOnly)
-                keyButton("←") { model.tap(Keysym.left, modifiers: takeStickyModifiers()) }
-                keyButton("↑") { model.tap(Keysym.up, modifiers: takeStickyModifiers()) }
-                keyButton("↓") { model.tap(Keysym.down, modifiers: takeStickyModifiers()) }
-                keyButton("→") { model.tap(Keysym.right, modifiers: takeStickyModifiers()) }
+                keyButton("←") { model.tap(Keysym.left, modifiers: model.takeStickyModifiers()) }
+                keyButton("↑") { model.tap(Keysym.up, modifiers: model.takeStickyModifiers()) }
+                keyButton("↓") { model.tap(Keysym.down, modifiers: model.takeStickyModifiers()) }
+                keyButton("→") { model.tap(Keysym.right, modifiers: model.takeStickyModifiers()) }
             } else {
-                keyButton("esc") { model.tap(Keysym.escape, modifiers: takeStickyModifiers()) }
+                keyButton("esc") { model.tap(Keysym.escape, modifiers: model.takeStickyModifiers()) }
                 modifierToggle("⌘", Keysym.command)
                 modifierToggle("⌥", Keysym.option)
                 modifierToggle("⌃", Keysym.control)
@@ -303,8 +320,8 @@ struct SessionView: View {
         .visibilityPriority(.high)
 
         ToolbarItem {
-            Button(focus == .keyboard ? "Hide Keyboard" : "Keyboard", systemImage: "keyboard") {
-                focus = focus == .keyboard ? .canvas : .keyboard
+            Button(softKeyboard ? "Hide Keyboard" : "Keyboard", systemImage: "keyboard") {
+                softKeyboard.toggle()
             }
         }
         .visibilityPriority(.high)
@@ -317,12 +334,27 @@ struct SessionView: View {
         }
         .visibilityPriority(ToolbarItemVisibilityPriority(higherThan: .high))
 
+        if mouseConnected {
+            ToolbarItem {
+                Button(
+                    model.wantsPointerCapture ? "Release Mouse (⌃⌥)" : "Capture Mouse",
+                    systemImage: model.pointerLocked ? "computermouse.fill" : "computermouse"
+                ) {
+                    model.wantsPointerCapture.toggle()
+                }
+                .popoverTip(CaptureTip())
+            }
+        }
+
         ToolbarOverflowMenu {
             Button("Connection Info", systemImage: "gauge.with.dots.needle.67percent") {
                 withAnimation(.snappy) { showInfo.toggle() }
             }
             Button("Right Click", systemImage: "cursorarrow.rays") {
                 model.click(at: model.pointer, button: .right)
+            }
+            Button("Picture in Picture", systemImage: "pip.enter") {
+                model.pictureInPicture.start()
             }
             Button("Refresh Screen", systemImage: "arrow.clockwise") {
                 model.refresh()
@@ -334,11 +366,10 @@ struct SessionView: View {
                 }
             }
             Menu("Clipboard", systemImage: "doc.on.clipboard") {
-            Button("Paste iPhone Clipboard on Mac", systemImage: "doc.on.clipboard") {
-                if let text = UIPasteboard.general.string {
-                    model.sendClipboard(text)
-                    model.tap(0x76, modifiers: [Keysym.command])
-                }
+            PasteButton(payloadType: String.self) { strings in
+                guard let text = strings.first else { return }
+                model.sendClipboard(text)
+                model.tap(0x76, modifiers: [Keysym.command])
             }
             Button("Copy Mac Clipboard", systemImage: "doc.on.doc") {
                 UIPasteboard.general.string = model.remoteClipboard
@@ -367,8 +398,8 @@ struct SessionView: View {
     }
 
     private func close() {
-        model.disconnect()
-        dismiss()
+        hardware.stop()
+        model.close()
     }
 
     // MARK: Cursor
@@ -490,59 +521,38 @@ struct SessionView: View {
     // MARK: Keyboard
 
     private var keyboardField: some View {
-        TextField("", text: $keyboardText)
-            .focused($focus, equals: .keyboard)
-            .submitLabel(.return)
-            .onSubmit {
-                model.tap(Keysym.returnKey, modifiers: takeStickyModifiers())
-                focus = .keyboard
-            }
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .keyboardType(.asciiCapable)
-            .frame(width: 1, height: 1)
-            .opacity(0.01)
-            .accessibilityHidden(true)
-            .onChange(of: keyboardText) { oldValue, newValue in
-                sendKeyboardDiff(from: oldValue, to: newValue)
-                if newValue.count < 4 || newValue.count > 400 {
-                    keyboardText = Self.sentinel
+        KeyInputField(isActive: $softKeyboard) { text in
+            guard !hardware.keyboardLive else { return }
+            let modifiers = model.takeStickyModifiers()
+            for character in text {
+                if character == "\n" {
+                    model.tap(Keysym.returnKey, modifiers: modifiers)
+                } else {
+                    model.type(String(character), modifiers: modifiers)
                 }
             }
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    keyButton("esc") { model.tap(Keysym.escape, modifiers: takeStickyModifiers()) }
-                    keyButton("tab") { model.tap(Keysym.tab, modifiers: takeStickyModifiers()) }
-                    modifierToggle("⌘", Keysym.command)
-                    modifierToggle("⌥", Keysym.option)
-                    modifierToggle("⌃", Keysym.control)
-                    modifierToggle("⇧", Keysym.shift)
-                    Spacer()
-                    keyButton("←") { model.tap(Keysym.left, modifiers: takeStickyModifiers()) }
-                    keyButton("↑") { model.tap(Keysym.up, modifiers: takeStickyModifiers()) }
-                    keyButton("↓") { model.tap(Keysym.down, modifiers: takeStickyModifiers()) }
-                    keyButton("→") { model.tap(Keysym.right, modifiers: takeStickyModifiers()) }
-                }
+        } deleteBackward: {
+            guard !hardware.keyboardLive else { return }
+            model.tap(Keysym.backspace, modifiers: model.takeStickyModifiers())
+        } accessory: {
+            HStack(spacing: 6) {
+                keyButton("esc") { model.tap(Keysym.escape, modifiers: model.takeStickyModifiers()) }
+                keyButton("tab") { model.tap(Keysym.tab, modifiers: model.takeStickyModifiers()) }
+                modifierToggle("⌘", Keysym.command)
+                modifierToggle("⌥", Keysym.option)
+                modifierToggle("⌃", Keysym.control)
+                modifierToggle("⇧", Keysym.shift)
+                Spacer(minLength: 0)
+                keyButton("←") { model.tap(Keysym.left, modifiers: model.takeStickyModifiers()) }
+                keyButton("→") { model.tap(Keysym.right, modifiers: model.takeStickyModifiers()) }
             }
-    }
-
-    private func sendKeyboardDiff(from old: String, to new: String) {
-        let shared = zip(old, new).prefix { $0 == $1 }.count
-        let removed = old.count - shared
-        let inserted = new.dropFirst(shared)
-        guard removed > 0 || !inserted.isEmpty else { return }
-        if new == Self.sentinel, old.count < 4 || old.count > 400 { return }
-        let modifiers = takeStickyModifiers()
-        for _ in 0..<removed {
-            model.tap(Keysym.backspace, modifiers: modifiers)
+            .buttonStyle(.glass)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .preferredColorScheme(.dark)
         }
-        for character in inserted {
-            if character == "\n" {
-                model.tap(Keysym.returnKey, modifiers: modifiers)
-            } else {
-                model.type(String(character), modifiers: modifiers)
-            }
-        }
+        .frame(width: 1, height: 1)
+        .accessibilityHidden(true)
     }
 
     private func keyButton(_ title: String, action: @escaping () -> Void) -> some View {
@@ -551,22 +561,19 @@ struct SessionView: View {
     }
 
     private func modifierToggle(_ title: String, _ keysym: UInt32) -> some View {
-        let on = stickyModifiers.contains(keysym)
+        let on = model.stickyModifiers.contains(keysym)
         return Button(title) {
-            if on { stickyModifiers.removeAll { $0 == keysym } } else { stickyModifiers.append(keysym) }
+            model.toggleSticky(keysym)
         }
         .font(.body.weight(on ? .bold : .regular))
         .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func takeStickyModifiers() -> [UInt32] {
-        defer { stickyModifiers.removeAll() }
-        return stickyModifiers
-    }
 
     private func handleHardwareKey(_ press: KeyPress) -> KeyPress.Result {
-        guard focus != .keyboard else { return .ignored }
+        guard !softKeyboard else { return .ignored }
+        guard !hardware.keyboardLive else { return .handled }
         var modifiers: [UInt32] = []
         if press.modifiers.contains(.command) { modifiers.append(Keysym.command) }
         if press.modifiers.contains(.option) { modifiers.append(Keysym.option) }
@@ -758,4 +765,40 @@ struct TrackpadTip: Tip {
     var message: Text? { Text("Tap to click. Two fingers scroll or right-click. Tap, then drag to move things. Pinch to zoom.") }
     var image: Image? { Image(systemName: "hand.point.up.left") }
     var rules: [Rule] { #Rule(Self.$used) { $0 == false } }
+}
+
+struct CaptureTip: Tip {
+    var title: Text { Text("Capture Your Mouse") }
+    var message: Text? { Text("Your mouse drives the Mac directly, with every button. Press Control-Option or tap here to let go.") }
+    var image: Image? { Image(systemName: "computermouse") }
+}
+
+/// Hosts the Picture in Picture layer under the Metal surface, so PiP can start from the live screen.
+private struct PictureInPictureLayer: UIViewRepresentable {
+    let pip: PictureInPicture
+
+    func makeUIView(context: Context) -> LayerView {
+        let view = LayerView()
+        view.pip = pip
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: LayerView, context: Context) {}
+
+    final class LayerView: UIView {
+        var pip: PictureInPicture?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil, let pip else { return }
+            if pip.layer.superlayer !== layer { layer.addSublayer(pip.layer) }
+            pip.prepare()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            pip?.layer.frame = bounds
+        }
+    }
 }
