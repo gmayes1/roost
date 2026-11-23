@@ -29,3 +29,15 @@ fragment float4 quadFragment(QuadOut in [[stage_in]],
     constexpr sampler sharp(filter::nearest, address::clamp_to_edge);
     return u.nearest ? image.sample(sharp, in.uv) : image.sample(smooth, in.uv);
 }
+
+fragment float4 ycbcrFragment(QuadOut in [[stage_in]],
+                              texture2d<float> luma [[texture(0)]],
+                              texture2d<float> chroma [[texture(1)]]) {
+    constexpr sampler s(filter::nearest, address::clamp_to_edge);
+    float y = luma.sample(s, in.uv).r;
+    float2 c = chroma.sample(s, in.uv).rg - 0.5;
+    float r = y + 1.5748 * c.y;
+    float g = y - 0.1873 * c.x - 0.4681 * c.y;
+    float b = y + 1.8556 * c.x;
+    return float4(saturate(float3(r, g, b)), 1.0);
+}
