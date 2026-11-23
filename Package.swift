@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "RoostKit",
-    platforms: [.iOS("27.0"), .macOS("27.0")],
+    platforms: [.iOS("27.1"), .macOS("27.0")],
     products: [
         .library(name: "RoostKit", targets: ["RoostKit"]),
     ],

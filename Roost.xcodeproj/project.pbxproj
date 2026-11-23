@@ -15,6 +15,7 @@
 		B4A42E07BB81E302704CD78B /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD8C8883737555E2DE7B6C79 /* Keychain.swift */; };
 		EAE46CF8C08A8EC16963D42B /* RoostKit in Frameworks */ = {isa = PBXBuildFile; productRef = 22DC2C9913EDD4F401A7D812 /* RoostKit */; };
 		ECBAECE90D16FF9CE97B098D /* RoostApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A69F012502EE7C2D556B07F7 /* RoostApp.swift */; };
+		FA00BDB057C8E188BE608743 /* HingeObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8CE65041F285C40A63F1EA5 /* HingeObserver.swift */; };
 		FDE03A188A4337362D842396 /* SessionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E16D942B855407815C7BE3D /* SessionModel.swift */; };
 /* End PBXBuildFile section */
 
@@ -27,6 +28,7 @@
 		7B2B427DAFB357B36DB2AB12 /* HostListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostListView.swift; sourceTree = "<group>"; };
 		8E16D942B855407815C7BE3D /* SessionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionModel.swift; sourceTree = "<group>"; };
 		A69F012502EE7C2D556B07F7 /* RoostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoostApp.swift; sourceTree = "<group>"; };
+		A8CE65041F285C40A63F1EA5 /* HingeObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HingeObserver.swift; sourceTree = "<group>"; };
 		FD8C8883737555E2DE7B6C79 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
 		FD9DFC872D6194E73A13914E /* Display.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = Display.metal; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -72,6 +74,7 @@
 			isa = PBXGroup;
 			children = (
 				FD9DFC872D6194E73A13914E /* Display.metal */,
+				A8CE65041F285C40A63F1EA5 /* HingeObserver.swift */,
 				7B2B427DAFB357B36DB2AB12 /* HostListView.swift */,
 				FD8C8883737555E2DE7B6C79 /* Keychain.swift */,
 				55BF8CDD473FD2D017920112 /* MetalSurface.swift */,
@@ -149,6 +152,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				740584E07B3AFA4B4D3AFB03 /* Display.metal in Sources */,
+				FA00BDB057C8E188BE608743 /* HingeObserver.swift in Sources */,
 				9FE9C0D412100861FA761499 /* HostListView.swift in Sources */,
 				B4A42E07BB81E302704CD78B /* Keychain.swift in Sources */,
 				4CC732D4975E948A8E00CBD0 /* MetalSurface.swift in Sources */,
@@ -215,7 +219,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -300,7 +304,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

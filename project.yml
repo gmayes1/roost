@@ -2,7 +2,7 @@ name: Roost
 options:
   bundleIdPrefix: com.maderastudios
   deploymentTarget:
-    iOS: "27.0"
+    iOS: "27.1"
 packages:
   RoostKit:
     path: .

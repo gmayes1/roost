@@ -31,6 +31,8 @@ struct SessionView: View {
     @State private var magnifying = false
     @State private var keyboardText = SessionView.sentinel
     @State private var stickyModifiers: [UInt32] = []
+    @State private var posture: DuoPosture = .unknown
+    @State private var trackpad = Trackpad()
     @FocusState private var focus: Focus?
 
     private enum Focus: Hashable { case canvas, keyboard }
@@ -39,27 +41,27 @@ struct SessionView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geometry in
-                let layout = DisplayLayout(container: geometry.size, remote: model.remoteSize, zoom: zoom, offset: offset)
-                ZStack {
-                    Color.black
-                    if let display = model.display, model.hasFrame {
-                        MetalSurface(display: display, placement: placement(layout), revision: model.revision)
-                        if model.cursor == nil {
-                            fallbackCursor(layout)
-                        }
-                    }
-                    if model.phase == .connecting {
-                        ProgressView("Connecting to \(model.title)…")
-                            .tint(.white)
-                            .foregroundStyle(.white)
+                let insets = geometry.safeAreaInsets
+                let content = CGRect(x: insets.leading, y: insets.top, width: geometry.size.width, height: geometry.size.height)
+                let window = CGSize(
+                    width: geometry.size.width + insets.leading + insets.trailing,
+                    height: geometry.size.height + insets.top + insets.bottom
+                )
+                let aspect = model.remoteSize.height > 0 ? model.remoteSize.width / model.remoteSize.height : 16 / 9
+                switch DuoLayout.make(posture: posture, content: content, window: window, remoteAspect: aspect) {
+                case .display:
+                    displayLayout(size: geometry.size, aspect: aspect)
+                case .split(let screen, let deck):
+                    ZStack(alignment: .topLeading) {
+                        Color.black
+                        screenCanvas(size: screen.size)
+                            .offset(x: screen.minX, y: screen.minY)
+                        deckView(size: deck.size, screenSize: screen.size)
+                            .offset(x: deck.minX, y: deck.minY)
                     }
                 }
-                .clipped()
-                .contentShape(.rect)
-                .gesture(primaryGesture(layout))
-                .simultaneousGesture(magnifyGesture(layout))
             }
-            .ignoresSafeArea(edges: .bottom)
+            .background { HingeObserver { posture = $0 } }
             .background(alignment: .bottom) { keyboardField }
             .focusable()
             .focused($focus, equals: .canvas)
@@ -77,8 +79,149 @@ struct SessionView: View {
                 Text(error.message)
             }
             .onAppear { focus = .canvas }
+            .onChange(of: posture) {
+                zoom = 1
+                offset = .zero
+            }
         }
         .preferredColorScheme(.dark)
+    }
+
+    // MARK: Layouts
+
+    private static let stripHeight: CGFloat = 44
+
+    @ViewBuilder
+    private func displayLayout(size: CGSize, aspect: CGFloat) -> some View {
+        let fitted = min(size.height, size.width / aspect)
+        let showStrip = size.height - fitted >= Self.stripHeight + 8
+        VStack(spacing: 0) {
+            screenCanvas(size: CGSize(width: size.width, height: showStrip ? size.height - Self.stripHeight - 8 : size.height))
+            if showStrip {
+                keyStrip
+                    .frame(height: Self.stripHeight)
+                    .padding(.top, 8)
+            }
+        }
+        .background(.black)
+    }
+
+    private func screenCanvas(size: CGSize) -> some View {
+        let layout = DisplayLayout(container: size, remote: model.remoteSize, zoom: zoom, offset: offset)
+        return ZStack {
+            Color.black
+            if let display = model.display, model.hasFrame {
+                MetalSurface(display: display, placement: placement(layout), revision: model.revision)
+                if model.cursor == nil {
+                    fallbackCursor(layout)
+                }
+            }
+            if model.phase == .connecting {
+                ProgressView("Connecting to \(model.title)…")
+                    .tint(.white)
+                    .foregroundStyle(.white)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .clipped()
+        .contentShape(.rect)
+        .gesture(primaryGesture(layout))
+        .simultaneousGesture(magnifyGesture(layout))
+    }
+
+    private func deckView(size: CGSize, screenSize: CGSize) -> some View {
+        VStack(spacing: 10) {
+            keyStrip
+                .frame(height: Self.stripHeight)
+            ZStack {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(.white.opacity(0.07))
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(.white.opacity(0.12), lineWidth: 1)
+                VStack(spacing: 6) {
+                    Image(systemName: "rectangle.and.hand.point.up.left")
+                        .font(.title2)
+                    Text("Tap to click · two fingers to scroll or right-click · tap, then drag")
+                        .font(.caption)
+                        .multilineTextAlignment(.center)
+                }
+                .foregroundStyle(.white.opacity(0.35))
+                .padding()
+                .allowsHitTesting(false)
+            }
+            .contentShape(.rect)
+            .gesture(
+                SpatialEventGesture()
+                    .onChanged { events in feedTrackpad(events, padWidth: size.width, screenSize: screenSize) }
+                    .onEnded { events in feedTrackpad(events, padWidth: size.width, screenSize: screenSize, ending: true) }
+            )
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+        .frame(width: size.width, height: size.height)
+    }
+
+    private var keyStrip: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                keyButton("esc") { model.tap(Keysym.escape, modifiers: takeStickyModifiers()) }
+                keyButton("tab") { model.tap(Keysym.tab, modifiers: takeStickyModifiers()) }
+                modifierToggle("⌘", Keysym.command)
+                modifierToggle("⌥", Keysym.option)
+                modifierToggle("⌃", Keysym.control)
+                modifierToggle("⇧", Keysym.shift)
+                keyButton("←") { model.tap(Keysym.left, modifiers: takeStickyModifiers()) }
+                keyButton("↑") { model.tap(Keysym.up, modifiers: takeStickyModifiers()) }
+                keyButton("↓") { model.tap(Keysym.down, modifiers: takeStickyModifiers()) }
+                keyButton("→") { model.tap(Keysym.right, modifiers: takeStickyModifiers()) }
+                Button("Keyboard", systemImage: focus == .keyboard ? "keyboard.chevron.compact.down" : "keyboard") {
+                    focus = focus == .keyboard ? .canvas : .keyboard
+                }
+                .labelStyle(.iconOnly)
+            }
+            .buttonStyle(.glass)
+            .padding(.horizontal, 12)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    // MARK: Trackpad
+
+    private func feedTrackpad(_ events: SpatialEventCollection, padWidth: CGFloat, screenSize: CGSize, ending: Bool = false) {
+        let touches = events.filter { $0.kind == .touch }.map { event in
+            Trackpad.Touch(id: event.id.hashValue, location: event.location, ended: ending || event.phase != .active)
+        }
+        let actions = trackpad.update(touches, at: ProcessInfo.processInfo.systemUptime)
+        let gain = model.remoteSize.width / max(padWidth, 1) * 0.9
+        for action in actions {
+            switch action {
+            case .move(let dx, let dy):
+                let boost = 1 + min(hypot(dx, dy) / 10, 2.5)
+                model.move(to: CGPoint(x: model.pointer.x + dx * gain * boost, y: model.pointer.y + dy * gain * boost))
+                follow(DisplayLayout(container: screenSize, remote: model.remoteSize, zoom: zoom, offset: offset))
+            case .click(let right):
+                model.click(at: model.pointer, button: right ? .right : .left)
+            case .press:
+                model.press(at: model.pointer)
+            case .release:
+                model.release(at: model.pointer)
+            case .scroll(let dx, let dy):
+                model.scroll(dx: dx, dy: dy)
+            }
+        }
+    }
+
+    private func follow(_ layout: DisplayLayout) {
+        guard zoom > 1 else { return }
+        let point = layout.viewPoint(for: model.pointer)
+        let margin = min(layout.container.width, layout.container.height) * 0.2
+        var shift = CGSize.zero
+        if point.x < margin { shift.width = margin - point.x }
+        if point.x > layout.container.width - margin { shift.width = layout.container.width - margin - point.x }
+        if point.y < margin { shift.height = margin - point.y }
+        if point.y > layout.container.height - margin { shift.height = layout.container.height - margin - point.y }
+        guard shift != .zero else { return }
+        offset = layout.clampedOffset(CGSize(width: offset.width + shift.width, height: offset.height + shift.height))
     }
 
     // MARK: Toolbar
