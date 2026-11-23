@@ -8,6 +8,7 @@ struct HostListView: View {
     @State private var hostToDelete: SavedHost?
     @State private var session: SessionModel?
     @State private var nearby = NearbyMacs()
+    @State private var showSettings = false
     private let requests = ConnectionRequests.shared
 
     var body: some View {
@@ -70,7 +71,11 @@ struct HostListView: View {
                 ToolbarItem(placement: .topBarPinnedTrailing) {
                     Button("Add Mac", systemImage: "plus") { editing = HostDraft() }
                 }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Settings", systemImage: "gearshape") { showSettings = true }
+                }
             }
+            .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(item: $editing) { draft in
                 HostEditor(draft: draft) { saved in
                     save(saved)

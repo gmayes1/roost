@@ -16,11 +16,13 @@
 		4CC732D4975E948A8E00CBD0 /* MetalSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55BF8CDD473FD2D017920112 /* MetalSurface.swift */; };
 		7A587D04F7DF6175337F8025 /* KeyInputField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0562BA0FA3E1D78709AFAD47 /* KeyInputField.swift */; };
 		8EA9093A02AF0BAD00B71E38 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 82525641BE191DC665B63090 /* AppIcon.icon */; };
+		97E40A2D60ECC927421726E4 /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39FB08EB879884DE3EE39E1E /* Preferences.swift */; };
 		9FE9C0D412100861FA761499 /* HostListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B2B427DAFB357B36DB2AB12 /* HostListView.swift */; };
 		B4A42E07BB81E302704CD78B /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD8C8883737555E2DE7B6C79 /* Keychain.swift */; };
 		C74382A3E3A92C9375264975 /* hevc420.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 487244F6DFBEA6613AF41F8D /* hevc420.mp4 */; };
 		D25160BF390B076D3F272EF4 /* RoostIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 257771F0571AF50B654E3392 /* RoostIntents.swift */; };
 		DD7899AA3C2CCDE2DE1A8A28 /* HardwareInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 071563A61EB0057304157182 /* HardwareInput.swift */; };
+		EAC656B77B2287B0B1332760 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2981E0FB062F167D036E5D /* SettingsView.swift */; };
 		EAE46CF8C08A8EC16963D42B /* RoostKit in Frameworks */ = {isa = PBXBuildFile; productRef = 22DC2C9913EDD4F401A7D812 /* RoostKit */; };
 		ECBAECE90D16FF9CE97B098D /* RoostApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A69F012502EE7C2D556B07F7 /* RoostApp.swift */; };
 		FA00BDB057C8E188BE608743 /* HingeObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8CE65041F285C40A63F1EA5 /* HingeObserver.swift */; };
@@ -40,7 +42,9 @@
 /* Begin PBXFileReference section */
 		0562BA0FA3E1D78709AFAD47 /* KeyInputField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyInputField.swift; sourceTree = "<group>"; };
 		071563A61EB0057304157182 /* HardwareInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareInput.swift; sourceTree = "<group>"; };
+		1A2981E0FB062F167D036E5D /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		257771F0571AF50B654E3392 /* RoostIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoostIntents.swift; sourceTree = "<group>"; };
+		39FB08EB879884DE3EE39E1E /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
 		40777E41C01F30A625156988 /* DecodeProbeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecodeProbeTests.swift; sourceTree = "<group>"; };
 		487244F6DFBEA6613AF41F8D /* hevc420.mp4 */ = {isa = PBXFileReference; path = hevc420.mp4; sourceTree = "<group>"; };
 		48D91C8CBF8647B09C73DC25 /* roost */ = {isa = PBXFileReference; lastKnownFileType = folder; name = roost; path = .; sourceTree = SOURCE_ROOT; };
@@ -132,10 +136,12 @@
 				D86123991A96C5E374C88A8E /* MouseGestures.swift */,
 				4C0BC01CE85EA0C127DA9A4C /* NearbyMacs.swift */,
 				6FFE5864CF9D887C3431A801 /* PictureInPicture.swift */,
+				39FB08EB879884DE3EE39E1E /* Preferences.swift */,
 				A69F012502EE7C2D556B07F7 /* RoostApp.swift */,
 				257771F0571AF50B654E3392 /* RoostIntents.swift */,
 				8E16D942B855407815C7BE3D /* SessionModel.swift */,
 				5EFD96BFCE26D89E2F5292BD /* SessionView.swift */,
+				1A2981E0FB062F167D036E5D /* SettingsView.swift */,
 			);
 			name = Roost;
 			path = App/Roost;
@@ -267,10 +273,12 @@
 				17CED9B269C921EDB140882A /* MouseGestures.swift in Sources */,
 				04B585FA87D47450CEB63613 /* NearbyMacs.swift in Sources */,
 				03015E259D06C73F5BBCF1AC /* PictureInPicture.swift in Sources */,
+				97E40A2D60ECC927421726E4 /* Preferences.swift in Sources */,
 				ECBAECE90D16FF9CE97B098D /* RoostApp.swift in Sources */,
 				D25160BF390B076D3F272EF4 /* RoostIntents.swift in Sources */,
 				FDE03A188A4337362D842396 /* SessionModel.swift in Sources */,
 				0C13DD809C01925F7E8655EE /* SessionView.swift in Sources */,
+				EAC656B77B2287B0B1332760 /* SettingsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

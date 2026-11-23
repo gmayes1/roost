@@ -9,6 +9,7 @@ struct RoostApp: App {
     }()
 
     init() {
+        Preferences.register()
         try? Tips.configure([.displayFrequency(.immediate)])
         RoostShortcuts.updateAppShortcutParameters()
     }

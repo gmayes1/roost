@@ -24,7 +24,12 @@ struct SessionView: View {
     @Bindable var model: SessionModel
 
     @State private var showInfo = false
-    @State private var mode: Mode = .control
+    @State private var mode: Mode = Mode(rawValue: UserDefaults.standard.string(forKey: Preferences.defaultTouchMode) ?? "") ?? .control
+    @State private var showSettings = false
+    @AppStorage(Preferences.fillWhenOpen) private var fillWhenOpen = true
+    @AppStorage(Preferences.haptics) private var haptics = true
+    @AppStorage(Preferences.showBadge) private var showBadge = true
+    @AppStorage(Preferences.pointerSpeed) private var pointerSpeed = 1.0
     @State private var zoom: CGFloat = 1
     @State private var zoomAtGestureStart: CGFloat?
     @State private var offset: CGSize = .zero
@@ -77,6 +82,7 @@ struct SessionView: View {
             .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { sessionToolbar }
+            .sheet(isPresented: $showSettings) { SettingsView() }
             .toolbarVisibility(.hidden, for: .statusBar)
             .alert(model.error?.title ?? "Can't Connect", item: $model.error) { _ in
                 Button("OK") { close() }
@@ -94,34 +100,9 @@ struct SessionView: View {
             .onChange(of: softKeyboard) {
                 if !softKeyboard { focus = .canvas }
             }
-            .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: model.clickCount)
-            .sensoryFeedback(.selection, trigger: model.wantsHighPerformance)
-            .sensoryFeedback(trigger: model.phase) { old, new in
-                switch new {
-                case .connected: .success
-                case .disconnected where old == .connected: .error
-                default: nil
-                }
-            }
-            .onChange(of: posture) {
-                zoom = 1
-                offset = .zero
-                if isDisplayMode {
-                    model.matchDesktop(aspect: fillSize.width / max(fillSize.height, 1))
-                } else {
-                    model.restoreDesktop()
-                }
-            }
-            .onChange(of: scenePhase) {
-                model.sceneChanged(scenePhase)
-            }
-            .onChange(of: model.canResize) {
-                if isDisplayMode, fillSize != .zero {
-                    model.matchDesktop(aspect: fillSize.width / max(fillSize.height, 1))
-                }
-            }
         }
         .preferredColorScheme(.dark)
+        .modifier(SessionFeedback(view: self))
     }
 
     // MARK: Layouts
@@ -133,7 +114,7 @@ struct SessionView: View {
     /// Open flat: the Mac fills the whole Duo, edge to edge under the toolbar, and the Mac is asked to match its shape.
     private func displayLayout() -> some View {
         GeometryReader { full in
-            screenCanvas(size: full.size, fill: true)
+            screenCanvas(size: full.size, fill: fillWhenOpen)
                 .onChange(of: full.size, initial: true) { _, size in
                     fillSize = size
                     model.matchDesktop(aspect: size.width / max(size.height, 1))
@@ -169,7 +150,7 @@ struct SessionView: View {
             }
         }
         .task(id: model.phase) {
-            guard model.phase == .connected else { return }
+            guard model.phase == .connected, showBadge else { return }
             withAnimation(.snappy) { showInfo = true }
             try? await Task.sleep(for: .seconds(5))
             withAnimation(.smooth) { showInfo = false }
@@ -201,8 +182,10 @@ struct SessionView: View {
 
     private func deckView(size: CGSize, screenSize: CGSize) -> some View {
         VStack(spacing: 10) {
-            keyStrip
-                .frame(height: Self.stripHeight)
+            if posture != .closed {
+                keyStrip
+                    .frame(height: Self.stripHeight)
+            }
             ZStack {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .fill(.white.opacity(0.07))
@@ -269,7 +252,7 @@ struct SessionView: View {
             Trackpad.Touch(id: event.id.hashValue, location: event.location, ended: ending || event.phase != .active)
         }
         let actions = trackpad.update(touches, at: ProcessInfo.processInfo.systemUptime)
-        let gain = model.remoteSize.width / max(padWidth, 1) * 0.9
+        let gain = model.remoteSize.width / max(padWidth, 1) * 0.9 * pointerSpeed
         for action in actions {
             switch action {
             case .move(let dx, let dy):
@@ -325,6 +308,13 @@ struct SessionView: View {
         }
         .visibilityPriority(.high)
 
+        if posture == .closed {
+            ToolbarItem {
+                keysMenu
+            }
+            .visibilityPriority(.high)
+        }
+
         ToolbarItem {
             Button(softKeyboard ? "Hide Keyboard" : "Keyboard", systemImage: "keyboard") {
                 softKeyboard.toggle()
@@ -349,6 +339,9 @@ struct SessionView: View {
             }
             Button("Picture in Picture", systemImage: "pip.enter") {
                 model.pictureInPicture.start()
+            }
+            Button("Settings", systemImage: "gearshape") {
+                showSettings = true
             }
             Button("Refresh Screen", systemImage: "arrow.clockwise") {
                 model.refresh()
@@ -388,6 +381,42 @@ struct SessionView: View {
 
         ToolbarItem(placement: .topBarPinnedTrailing) {
             Button("Disconnect", systemImage: "xmark", role: .close) { close() }
+        }
+    }
+
+    /// On the outer screen the keys live in the right gutter instead of a strip, leaving the trackpad room.
+    private var keysMenu: some View {
+        Menu {
+            Section("Hold for the Next Key") {
+                modifierToggleItem("Command", "command", Keysym.command)
+                modifierToggleItem("Option", "option", Keysym.option)
+                modifierToggleItem("Control", "control", Keysym.control)
+                modifierToggleItem("Shift", "shift", Keysym.shift)
+            }
+            Section {
+                Button("Escape", systemImage: "escape") { model.tap(Keysym.escape, modifiers: model.takeStickyModifiers()) }
+                Button("Tab", systemImage: "arrow.right.to.line") { model.tap(Keysym.tab, modifiers: model.takeStickyModifiers()) }
+                Button("Return", systemImage: "return") { model.tap(Keysym.returnKey, modifiers: model.takeStickyModifiers()) }
+            }
+            Section("Arrows") {
+                ControlGroup {
+                    Button("Left", systemImage: "arrow.left") { model.tap(Keysym.left, modifiers: model.takeStickyModifiers()) }
+                    Button("Up", systemImage: "arrow.up") { model.tap(Keysym.up, modifiers: model.takeStickyModifiers()) }
+                    Button("Down", systemImage: "arrow.down") { model.tap(Keysym.down, modifiers: model.takeStickyModifiers()) }
+                    Button("Right", systemImage: "arrow.right") { model.tap(Keysym.right, modifiers: model.takeStickyModifiers()) }
+                }
+            }
+        } label: {
+            Label("Keys", systemImage: model.stickyModifiers.isEmpty ? "command" : "command.circle.fill")
+        }
+    }
+
+    private func modifierToggleItem(_ title: String, _ symbol: String, _ keysym: UInt32) -> some View {
+        Toggle(isOn: Binding(
+            get: { model.stickyModifiers.contains(keysym) },
+            set: { _ in model.toggleSticky(keysym) }
+        )) {
+            Label(title, systemImage: symbol)
         }
     }
 
@@ -796,5 +825,47 @@ private struct PictureInPictureLayer: UIViewRepresentable {
             super.layoutSubviews()
             pip?.layer.frame = bounds
         }
+    }
+}
+
+/// Haptics and reactions to posture, scene and resize changes, kept apart so the body type-checks quickly.
+private struct SessionFeedback: ViewModifier {
+    let view: SessionView
+
+    func body(content: Content) -> some View {
+        view.reactions(content)
+    }
+}
+
+extension SessionView {
+    fileprivate func reactions(_ content: some View) -> some View {
+        content
+            .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: model.clickCount) { _, _ in haptics }
+            .sensoryFeedback(.selection, trigger: model.wantsHighPerformance) { _, _ in haptics }
+            .sensoryFeedback(trigger: model.phase) { (old: SessionModel.Phase, new: SessionModel.Phase) -> SensoryFeedback? in
+                guard haptics else { return nil }
+                switch new {
+                case .connected: return .success
+                case .disconnected where old == .connected: return .error
+                default: return nil
+                }
+            }
+            .onChange(of: posture) {
+                zoom = 1
+                offset = .zero
+                if isDisplayMode {
+                    model.matchDesktop(aspect: fillSize.width / max(fillSize.height, 1))
+                } else {
+                    model.restoreDesktop()
+                }
+            }
+            .onChange(of: scenePhase) {
+                model.sceneChanged(scenePhase)
+            }
+            .onChange(of: model.canResize) {
+                if isDisplayMode, fillSize != .zero {
+                    model.matchDesktop(aspect: fillSize.width / max(fillSize.height, 1))
+                }
+            }
     }
 }

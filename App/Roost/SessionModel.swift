@@ -455,6 +455,7 @@ final class SessionModel: Identifiable {
             revision += 1
         case .clipboard(let text):
             remoteClipboard = text
+            if Preferences.bool(Preferences.syncClipboard) { UIPasteboard.general.string = text }
         case .bell:
             break
         case .disconnected(let reason):
@@ -486,8 +487,9 @@ final class SessionModel: Identifiable {
             revision += 1
         case .clipboard(let text):
             remoteClipboard = text
+            if Preferences.bool(Preferences.syncClipboard) { UIPasteboard.general.string = text }
         case .audio(let packet):
-            audio?.enqueue(packet)
+            if Preferences.bool(Preferences.playAudio) { audio?.enqueue(packet) }
         case .disconnected(let reason):
             if let reason, !reason.isEmpty { connectionLost(reason) }
         }
@@ -544,6 +546,9 @@ final class SessionModel: Identifiable {
     }
 
     func scroll(dx: Int, dy: Int) {
+        let speed = max(1, Preferences.int(Preferences.scrollSpeed))
+        let sign = Preferences.bool(Preferences.naturalScrolling) ? 1 : -1
+        let dx = dx * speed * sign, dy = dy * speed * sign
         let p = pointer
         send { await $0.scroll(dx: dx, dy: dy, at: p) }
     }
@@ -562,7 +567,7 @@ final class SessionModel: Identifiable {
 
     /// Asks the Mac to reshape its screen to `aspect` (width / height), keeping its original height.
     func matchDesktop(aspect: CGFloat) {
-        guard canResize, let original = originalSize, aspect > 0 else { return }
+        guard Preferences.bool(Preferences.matchMacShape), canResize, let original = originalSize, aspect > 0 else { return }
         let height = Int(original.height)
         var width = Int((CGFloat(height) * aspect).rounded())
         width -= width % 2

@@ -46,7 +46,8 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
         let controller = AVPictureInPictureController(contentSource: .init(sampleBufferDisplayLayer: layer, playbackDelegate: self))
-        controller.canStartPictureInPictureAutomaticallyFromInline = true
+        controller.canStartPictureInPictureAutomaticallyFromInline = Preferences.bool(Preferences.pipAutomatically)
+        controller.requiresLinearPlayback = true
         controller.delegate = self
         self.controller = controller
         startPump()
