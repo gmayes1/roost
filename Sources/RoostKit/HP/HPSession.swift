@@ -110,6 +110,21 @@ public actor HPSession {
         #endif
     }
 
+    /// The readable computer name at the end of the ServerInit name field. High Performance hosts put binary
+    /// bytes ahead of it, so keep only the trailing run of printable text.
+    static func displayName(_ bytes: [UInt8]) -> String {
+        let text = String(decoding: bytes, as: UTF8.self)
+        var name = ""
+        for character in text.reversed() {
+            let printable = character.unicodeScalars.allSatisfy { scalar in
+                scalar != "\u{FFFD}" && !scalar.properties.generalCategory.isControlOrFormat && scalar != "/"
+            }
+            guard printable else { break }
+            name.insert(character, at: name.startIndex)
+        }
+        return name.trimmingCharacters(in: .whitespaces)
+    }
+
     static func randomBytes(_ count: Int) -> [UInt8] { (0..<count).map { _ in .random(in: .min ... .max) } }
     static func now() -> Double { ProcessInfo.processInfo.systemUptime }
 
@@ -228,7 +243,7 @@ public actor HPSession {
         try await transport.write([0xC1])
         let head = try await transport.read(24)
         let nameLength = Int(UInt32(head[20]) << 24 | UInt32(head[21]) << 16 | UInt32(head[22]) << 8 | UInt32(head[23]))
-        let name = String(decoding: try await transport.read(nameLength), as: UTF8.self)
+        let name = Self.displayName(try await transport.read(nameLength))
         trace("server init \(name)")
 
         try await transport.write(HPMessages.viewerInfoWithFollowUp())
@@ -595,4 +610,8 @@ public actor HPSession {
     }
 
     public var canvasSize: CGSize { CGSize(width: canvas.width, height: canvas.height) }
+}
+
+private extension Unicode.GeneralCategory {
+    var isControlOrFormat: Bool { self == .control || self == .format || self == .unassigned || self == .privateUse }
 }
