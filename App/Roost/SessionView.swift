@@ -34,6 +34,7 @@ struct SessionView: View {
     @State private var posture: DuoPosture = .unknown
     @State private var trackpad = Trackpad()
     @State private var wheel = ScrollAccumulator()
+    @State private var fillSize = CGSize.zero
     @FocusState private var focus: Focus?
 
     private enum Focus: Hashable { case canvas, keyboard }
@@ -51,7 +52,7 @@ struct SessionView: View {
                 let aspect = model.remoteSize.height > 0 ? model.remoteSize.width / model.remoteSize.height : 16 / 9
                 switch DuoLayout.make(posture: posture, content: content, window: window, remoteAspect: aspect) {
                 case .display:
-                    displayLayout(size: geometry.size, aspect: aspect)
+                    displayLayout()
                 case .split(let screen, let deck):
                     ZStack(alignment: .topLeading) {
                         Color.black
@@ -70,7 +71,8 @@ struct SessionView: View {
             .onKeyPress(phases: .down) { press in
                 handleHardwareKey(press)
             }
-            .navigationTitle(model.remoteName.isEmpty ? model.title : model.remoteName)
+            .navigationTitle(isDisplayMode ? "" : (model.remoteName.isEmpty ? model.title : model.remoteName))
+            .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { sessionToolbar }
             .toolbarVisibility(.hidden, for: .statusBar)
@@ -83,6 +85,16 @@ struct SessionView: View {
             .onChange(of: posture) {
                 zoom = 1
                 offset = .zero
+                if isDisplayMode {
+                    model.matchDesktop(aspect: fillSize.width / max(fillSize.height, 1))
+                } else {
+                    model.restoreDesktop()
+                }
+            }
+            .onChange(of: model.canResize) {
+                if isDisplayMode, fillSize != .zero {
+                    model.matchDesktop(aspect: fillSize.width / max(fillSize.height, 1))
+                }
             }
         }
         .preferredColorScheme(.dark)
@@ -92,23 +104,22 @@ struct SessionView: View {
 
     private static let stripHeight: CGFloat = 44
 
-    @ViewBuilder
-    private func displayLayout(size: CGSize, aspect: CGFloat) -> some View {
-        let fitted = min(size.height, size.width / aspect)
-        let showStrip = size.height - fitted >= Self.stripHeight + 8
-        VStack(spacing: 0) {
-            screenCanvas(size: CGSize(width: size.width, height: showStrip ? size.height - Self.stripHeight - 8 : size.height))
-            if showStrip {
-                keyStrip
-                    .frame(height: Self.stripHeight)
-                    .padding(.top, 8)
-            }
+    private var isDisplayMode: Bool { posture == .unknown || posture == .fullyOpen }
+
+    /// Open flat: the Mac fills the whole Duo, edge to edge under the toolbar, and the Mac is asked to match its shape.
+    private func displayLayout() -> some View {
+        GeometryReader { full in
+            screenCanvas(size: full.size, fill: true)
+                .onChange(of: full.size, initial: true) { _, size in
+                    fillSize = size
+                    model.matchDesktop(aspect: size.width / max(size.height, 1))
+                }
         }
-        .background(.black)
+        .ignoresSafeArea(edges: .vertical)
     }
 
-    private func screenCanvas(size: CGSize) -> some View {
-        let layout = DisplayLayout(container: size, remote: model.remoteSize, zoom: zoom, offset: offset)
+    private func screenCanvas(size: CGSize, fill: Bool = false) -> some View {
+        let layout = DisplayLayout(container: size, remote: model.remoteSize, zoom: zoom, offset: offset, fill: fill)
         return ZStack {
             Color.black
             if let display = model.display, model.hasFrame {
@@ -140,6 +151,7 @@ struct SessionView: View {
             let remote = model.clamp(layout.remotePoint(for: point))
             if abs(remote.x - model.pointer.x) >= 1 || abs(remote.y - model.pointer.y) >= 1 {
                 model.move(to: remote)
+                follow(layout)
             }
         }
     }
@@ -227,7 +239,7 @@ struct SessionView: View {
     }
 
     private func follow(_ layout: DisplayLayout) {
-        guard zoom > 1 else { return }
+        guard layout.displaySize.width > layout.container.width + 1 || layout.displaySize.height > layout.container.height + 1 else { return }
         let point = layout.viewPoint(for: model.pointer)
         let margin = min(layout.container.width, layout.container.height) * 0.2
         var shift = CGSize.zero
@@ -367,6 +379,7 @@ struct SessionView: View {
                     }
                     if tracking.dragging {
                         model.move(to: layout.remotePoint(for: value.location))
+                        follow(layout)
                     }
                 case .scroll:
                     let delta = CGSize(
@@ -540,10 +553,12 @@ struct DisplayLayout {
     let remote: CGSize
     let zoom: CGFloat
     let offset: CGSize
+    var fill = false
 
     var fitScale: CGFloat {
         guard remote.width > 0, remote.height > 0 else { return 1 }
-        return min(container.width / remote.width, container.height / remote.height)
+        let x = container.width / remote.width, y = container.height / remote.height
+        return fill ? max(x, y) : min(x, y)
     }
 
     var scale: CGFloat { fitScale * zoom }
@@ -567,7 +582,7 @@ struct DisplayLayout {
     }
 
     func with(zoom: CGFloat) -> DisplayLayout {
-        DisplayLayout(container: container, remote: remote, zoom: zoom, offset: offset)
+        DisplayLayout(container: container, remote: remote, zoom: zoom, offset: offset, fill: fill)
     }
 
     func clampedOffset(_ proposed: CGSize) -> CGSize {

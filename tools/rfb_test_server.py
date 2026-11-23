@@ -27,7 +27,7 @@ PRIME = int(
 KEYLEN = 512
 
 
-def pixel(x, y):
+def pixel(x, y, W=W, H=H):
     if 40 <= x < 200 and 40 <= y < 120:
         return (0x20, 0x40, 0xE0)  # B, G, R: a red block
     if y >= H - 40:
@@ -39,17 +39,17 @@ def screen_bgrx():
     out = bytearray()
     for y in range(H):
         for x in range(W):
-            b, g, r = pixel(x, y)
+            b, g, r = pixel(x, y, W, H)
             out += bytes((b, g, r, 0))
     return out
 
 
-def zrle_payload():
+def zrle_payload(W=W, H=H):
     data = bytearray()
     for ty in range(0, H, 64):
         for tx in range(0, W, 64):
             tw, th = min(64, W - tx), min(64, H - ty)
-            colors = {pixel(x, y) for y in range(ty, ty + th) for x in range(tx, tx + tw)}
+            colors = {pixel(x, y, W, H) for y in range(ty, ty + th) for x in range(tx, tx + tw)}
             if len(colors) == 1:
                 data += b"\x01" + bytes(colors.pop())
             elif len(colors) == 2:
@@ -58,7 +58,7 @@ def zrle_payload():
                 for y in range(ty, ty + th):
                     byte, n = 0, 0
                     for x in range(tx, tx + tw):
-                        byte = (byte << 1) | pal.index(pixel(x, y))
+                        byte = (byte << 1) | pal.index(pixel(x, y, W, H))
                         n += 1
                         if n == 8:
                             data.append(byte); byte, n = 0, 0
@@ -77,7 +77,7 @@ def zrle_payload():
                     data.append(rest)
                 for y in range(ty, ty + th):
                     for x in range(tx, tx + tw):
-                        p = bytes(pixel(x, y))
+                        p = bytes(pixel(x, y, W, H))
                         if p == run_pix:
                             run += 1
                         else:
@@ -103,6 +103,7 @@ def aes_ecb_decrypt(data, key):
 
 
 def handle(conn):
+    W, H = globals()['W'], globals()['H']
     conn.sendall(b"RFB 003.889\n")
     recv(conn, 12)
     conn.sendall(bytes([1, 30]))
@@ -130,6 +131,8 @@ def handle(conn):
 
     compressor = zlib.compressobj()
     updates = 0
+    resizable = False
+    announced = False
     while True:
         t = recv(conn, 1)[0]
         if t == 0:
@@ -138,11 +141,18 @@ def handle(conn):
             _, n = struct.unpack(">BH", recv(conn, 3))
             encs = struct.unpack(">%di" % n, recv(conn, 4 * n))
             print("ENCODINGS", list(encs), flush=True)
+            resizable = -308 in encs
         elif t == 3:
             incremental = recv(conn, 9)[0]
+            if resizable and not announced:
+                announced = True
+                conn.sendall(struct.pack(">BxH", 0, 1) + struct.pack(">HHHHi", 0, 0, W, H, -308)
+                             + struct.pack(">B3x", 1) + struct.pack(">IHHHHI", 7, 0, 0, W, H, 0))
+                print("ANNOUNCED RESIZE", flush=True)
+                continue
             if not incremental or updates == 0:
                 print("FULL REQUEST", flush=True)
-                z = compressor.compress(bytes(zrle_payload())) + compressor.flush(zlib.Z_SYNC_FLUSH)
+                z = compressor.compress(bytes(zrle_payload(W, H))) + compressor.flush(zlib.Z_SYNC_FLUSH)
                 cur_w, cur_h = 4, 4
                 cursor_px = bytes([0, 0, 0, 0]) * (cur_w * cur_h)
                 cursor_mask = bytes([0xF0]) * cur_h
@@ -166,6 +176,14 @@ def handle(conn):
                 updates += 1
             else:
                 print("INCREMENTAL AFTER RESIZE", flush=True)
+        elif t == 251:
+            _, nw, nh, n, _ = struct.unpack(">BHHBB", recv(conn, 7))
+            recv(conn, 16 * n)
+            print("SETDESKTOPSIZE", nw, nh, flush=True)
+            W, H = nw, nh
+            conn.sendall(struct.pack(">BxH", 0, 1) + struct.pack(">HHHHi", 1, 0, W, H, -308)
+                         + struct.pack(">B3x", 1) + struct.pack(">IHHHHI", 7, 0, 0, W, H, 0))
+            updates = 0
         elif t == 4:
             down, key = struct.unpack(">B2xI", recv(conn, 7))
             print("KEY", "down" if down else "up", hex(key), flush=True)

@@ -27,6 +27,8 @@ final class SessionModel: Identifiable {
     private(set) var remoteSize = CGSize(width: 1, height: 1)
     private(set) var remoteName = ""
     private(set) var remoteClipboard: String?
+    private(set) var canResize = false
+    @ObservationIgnored private var originalSize: CGSize?
     var pointer = CGPoint.zero
     var error: SessionError?
 
@@ -80,7 +82,12 @@ final class SessionModel: Identifiable {
 
     private func handle(_ event: RFBEvent) {
         switch event {
+        case .resizeSupported:
+            canResize = true
+        case .resizeRefused:
+            canResize = false
         case .connected(let name, let width, let height):
+            originalSize = CGSize(width: width, height: height)
             remoteName = name
             remoteSize = CGSize(width: width, height: height)
             pointer = CGPoint(x: width / 2, y: height / 2)
@@ -164,6 +171,20 @@ final class SessionModel: Identifiable {
 
     func tap(_ keysym: UInt32, modifiers: [UInt32] = []) {
         send { await $0.tap(keysym, modifiers: modifiers) }
+    }
+
+    /// Asks the Mac to reshape its screen to `aspect` (width / height), keeping its original height.
+    func matchDesktop(aspect: CGFloat) {
+        guard canResize, let original = originalSize, aspect > 0 else { return }
+        let height = Int(original.height)
+        var width = Int((CGFloat(height) * aspect).rounded())
+        width -= width % 2
+        let requested = width
+        send { await $0.requestDesktopSize(width: requested, height: height) }
+    }
+
+    func restoreDesktop() {
+        send { await $0.restoreDesktopSize() }
     }
 
     func refresh() {

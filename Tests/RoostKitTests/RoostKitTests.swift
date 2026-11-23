@@ -150,6 +150,31 @@ struct TestServerTests {
         await session.stop()
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func clientResizeIsHonoured() async throws {
+        let session = RFBSession(host: "127.0.0.1", port: 5999, credentials: try loadCredentials())
+        try await session.start()
+        var sizes: [(Int, Int)] = []
+        var red = false
+        for await event in session.events {
+            switch event {
+            case .resizeSupported:
+                await session.requestDesktopSize(width: 800, height: 600)
+            case .update(let update):
+                sizes.append((update.width, update.height))
+                if update.width == 800, let full = update.rects.first(where: { $0.width == 800 && $0.height == 600 }) {
+                    let i = (50 * 800 + 50) * 4
+                    red = Array(full.pixels[i..<(i + 3)]) == [0x20, 0x40, 0xE0]
+                }
+            default: break
+            }
+            if red { break }
+        }
+        #expect(sizes.first.map { $0 == (640, 400) } == true)
+        #expect(red)
+        await session.stop()
+    }
+
     @Test func rejectsWrongPassword() async throws {
         let session = RFBSession(host: "127.0.0.1", port: 5999,
                                  credentials: RFBCredentials(username: "roost-test", password: "wrong"))

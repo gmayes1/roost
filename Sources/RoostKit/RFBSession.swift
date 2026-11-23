@@ -27,6 +27,10 @@ public struct FrameUpdate: Sendable {
 
 public enum RFBEvent: Sendable {
     case connected(name: String, width: Int, height: Int)
+    /// The server accepts client resize requests (`requestDesktopSize`).
+    case resizeSupported
+    /// The server refused a resize request; the status follows the ExtendedDesktopSize spec.
+    case resizeRefused(status: Int)
     case update(FrameUpdate)
     case cursor(RemoteCursor?)
     case clipboard(String)
@@ -72,7 +76,17 @@ public actor RFBSession {
         case zrle = 16
         case cursor = -239
         case desktopSize = -223
+        case extendedDesktopSize = -308
     }
+
+    private struct Screen {
+        var id: UInt32
+        var flags: UInt32
+    }
+
+    private var resizableScreen: Screen?
+    private var originalSize: (Int, Int)?
+    private var requestedSize: (Int, Int)?
 
     public nonisolated let events: AsyncStream<RFBEvent>
     private let continuation: AsyncStream<RFBEvent>.Continuation
@@ -102,6 +116,9 @@ public actor RFBSession {
     }
 
     public func stop() async {
+        if let original = originalSize, let requested = requestedSize, requested != original {
+            await sendDesktopSize(width: original.0, height: original.1)
+        }
         loop?.cancel()
         await transport.close()
         continuation.yield(.disconnected(nil))
@@ -140,7 +157,7 @@ public actor RFBSession {
         framebuffer.resize(width: width, height: height)
 
         try await sendPixelFormat()
-        try await sendEncodings([.zrle, .copyRect, .raw, .cursor, .desktopSize])
+        try await sendEncodings([.zrle, .copyRect, .raw, .cursor, .desktopSize, .extendedDesktopSize])
         try await requestUpdate(incremental: false)
         continuation.yield(.connected(name: name, width: width, height: height))
     }
@@ -253,10 +270,34 @@ public actor RFBSession {
                 framebuffer.resize(width: w, height: h)
                 needsFullUpload = true
                 resized = true
+            case .extendedDesktopSize:
+                let count = Int(try await transport.readUInt8())
+                _ = try await transport.read(3)
+                var screens: [Screen] = []
+                for _ in 0..<count {
+                    let id = try await transport.readUInt32()
+                    _ = try await transport.read(8)
+                    let flags = try await transport.readUInt32()
+                    screens.append(Screen(id: id, flags: flags))
+                }
+                let reason = x, status = y
+                if reason == 1, status != 0 {
+                    continuation.yield(.resizeRefused(status: status))
+                }
+                if resizableScreen == nil, let first = screens.first {
+                    resizableScreen = first
+                    originalSize = (w, h)
+                    continuation.yield(.resizeSupported)
+                }
+                if w != framebuffer.width || h != framebuffer.height {
+                    framebuffer.resize(width: w, height: h)
+                    needsFullUpload = true
+                    resized = true
+                }
             }
         }
         let width = framebuffer.width, height = framebuffer.height
-        if needsFullUpload {
+        if needsFullUpload, resized || !changed.isEmpty {
             needsFullUpload = false
             let all = DirtyRect(x: 0, y: 0, width: width, height: height, pixels: framebuffer.pixels)
             continuation.yield(.update(FrameUpdate(width: width, height: height, rects: [all])))
@@ -354,6 +395,31 @@ public actor RFBSession {
             let shift = Keysym.needsShift(scalar) && !modifiers.contains(Keysym.shift)
             await tap(Keysym.character(scalar), modifiers: modifiers + (shift ? [Keysym.shift] : []))
         }
+    }
+
+    /// Asks the server to change the remote screen size. Only sent after the server announced support.
+    public func requestDesktopSize(width: Int, height: Int) async {
+        guard resizableScreen != nil else { return }
+        if let requested = requestedSize, requested == (width, height) { return }
+        requestedSize = (width, height)
+        await sendDesktopSize(width: width, height: height)
+    }
+
+    /// Restores the size the server had when the session started.
+    public func restoreDesktopSize() async {
+        guard let original = originalSize, let requested = requestedSize, requested != original else { return }
+        requestedSize = original
+        await sendDesktopSize(width: original.0, height: original.1)
+    }
+
+    private func sendDesktopSize(width: Int, height: Int) async {
+        guard let screen = resizableScreen else { return }
+        var message: [UInt8] = [251, 0]
+        message += be16(UInt16(clamping: width)) + be16(UInt16(clamping: height))
+        message += [1, 0]
+        message += be32(screen.id) + be16(0) + be16(0)
+        message += be16(UInt16(clamping: width)) + be16(UInt16(clamping: height)) + be32(screen.flags)
+        try? await transport.write(message)
     }
 
     /// Asks the server to resend the whole screen.
