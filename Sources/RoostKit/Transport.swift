@@ -63,6 +63,20 @@ actor Transport {
         }
     }
 
+    /// Returns whatever bytes are buffered, or waits for the next chunk.
+    func readSome() async throws -> [UInt8] {
+        if buffer.count - cursor == 0 { try await fill() }
+        let out = Array(buffer[cursor...])
+        buffer.removeAll(keepingCapacity: true)
+        cursor = 0
+        return out
+    }
+
+    /// Closes with a reset instead of a FIN, so the host tears its session down at once.
+    func abort() {
+        connection.forceCancel()
+    }
+
     func close() {
         connection.cancel()
     }

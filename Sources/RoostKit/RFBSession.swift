@@ -7,6 +7,13 @@ public struct RemoteCursor: Sendable {
     public var height: Int
     public var pixels: [UInt8]
     public var hotspot: CGPoint
+
+    public init(width: Int, height: Int, pixels: [UInt8], hotspot: CGPoint) {
+        self.width = width
+        self.height = height
+        self.pixels = pixels
+        self.hotspot = hotspot
+    }
 }
 
 /// A changed region of the remote screen: BGRX rows of `width * 4` bytes.

@@ -143,6 +143,9 @@ struct SessionView: View {
         .frame(width: size.width, height: size.height)
         .clipped()
         .contentShape(.rect)
+        .onChange(of: size, initial: true) { _, newSize in
+            model.viewportChanged(newSize)
+        }
         .gesture(primaryGesture(layout))
         .simultaneousGesture(magnifyGesture(layout))
         .gesture(SecondaryClickGesture { point in

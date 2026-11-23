@@ -73,7 +73,7 @@ struct HostListView: View {
         host.lastConnected = .now
         let model = SessionModel(
             title: host.name, address: host.address, port: UInt16(clamping: host.port),
-            username: host.username, password: password
+            username: host.username, password: password, highPerformance: host.highPerformance
         )
         session = model
         model.connect()

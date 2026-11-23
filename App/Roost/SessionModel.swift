@@ -1,8 +1,80 @@
+import AVFoundation
 import CoreGraphics
 import Observation
 import RoostKit
 import SwiftUI
 import UIKit
+
+/// The protocol a session speaks: standard VNC or Apple's High Performance mode.
+enum Backend: Sendable {
+    case vnc(RFBSession)
+    case hp(HPSession)
+
+    func move(_ p: CGPoint) async {
+        switch self {
+        case .vnc(let s): await s.movePointer(to: p)
+        case .hp(let s): await s.movePointer(to: p)
+        }
+    }
+
+    func click(_ button: RFBSession.MouseButton, at p: CGPoint, count: Int) async {
+        switch self {
+        case .vnc(let s): await s.click(button, at: p, count: count)
+        case .hp(let s):
+            let hpButton: HPPointerButtons = button == .right ? .right : button == .middle ? .middle : .left
+            for _ in 0..<count { await s.click(hpButton, at: p) }
+        }
+    }
+
+    func press(_ p: CGPoint) async {
+        switch self {
+        case .vnc(let s): await s.press(.left, at: p)
+        case .hp(let s): await s.press(.left, at: p)
+        }
+    }
+
+    func release(_ p: CGPoint) async {
+        switch self {
+        case .vnc(let s): await s.release(.left, at: p)
+        case .hp(let s): await s.release(.left, at: p)
+        }
+    }
+
+    func scroll(dx: Int, dy: Int, at p: CGPoint) async {
+        switch self {
+        case .vnc(let s): await s.scroll(dx: dx, dy: dy, at: p)
+        case .hp(let s): if dy != 0 { await s.scroll(dy: dy) }
+        }
+    }
+
+    func type(_ text: String, modifiers: [UInt32]) async {
+        switch self {
+        case .vnc(let s): await s.type(text, modifiers: modifiers)
+        case .hp(let s): await s.type(text, modifiers: modifiers)
+        }
+    }
+
+    func tap(_ keysym: UInt32, modifiers: [UInt32]) async {
+        switch self {
+        case .vnc(let s): await s.tap(keysym, modifiers: modifiers)
+        case .hp(let s): await s.tap(keysym, modifiers: modifiers)
+        }
+    }
+
+    func sendClipboard(_ text: String) async {
+        switch self {
+        case .vnc(let s): await s.sendClipboard(text)
+        case .hp(let s): await s.sendClipboard(text)
+        }
+    }
+
+    func stop() async {
+        switch self {
+        case .vnc(let s): await s.stop()
+        case .hp(let s): await s.stop()
+        }
+    }
+}
 
 struct SessionError: Identifiable {
     let id = UUID()
@@ -38,9 +110,15 @@ final class SessionModel: Identifiable {
     @ObservationIgnored private let port: UInt16
     @ObservationIgnored private let username: String
     @ObservationIgnored private let password: String
-    @ObservationIgnored private var session: RFBSession?
+    @ObservationIgnored private var session: Backend?
+    @ObservationIgnored private let highPerformance: Bool
+    @ObservationIgnored private var useHighPerformance: Bool
+    @ObservationIgnored private var audio: HPAudioPlayer?
+    @ObservationIgnored private var viewport = CGSize(width: 951, height: 669)
+    @ObservationIgnored private var resizeTask: Task<Void, Never>?
+    private(set) var isHighPerformance = false
     @ObservationIgnored private var listener: Task<Void, Never>?
-    @ObservationIgnored private var inputQueue: [@Sendable (RFBSession) async -> Void] = []
+    @ObservationIgnored private var inputQueue: [@Sendable (Backend) async -> Void] = []
     @ObservationIgnored private var draining = false
     @ObservationIgnored private var everConnected = false
     @ObservationIgnored private var userClosed = false
@@ -48,8 +126,10 @@ final class SessionModel: Identifiable {
     @ObservationIgnored private var attempts = 0
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
-    init(title: String, address: String, port: UInt16, username: String, password: String) {
+    init(title: String, address: String, port: UInt16, username: String, password: String, highPerformance: Bool) {
         self.title = title
+        self.highPerformance = highPerformance
+        useHighPerformance = highPerformance
         self.address = address
         self.port = port
         self.username = username
@@ -68,14 +148,23 @@ final class SessionModel: Identifiable {
 
     private func open() {
         canResize = false
+        listener?.cancel()
+        if useHighPerformance {
+            openHighPerformance()
+        } else {
+            openVNC()
+        }
+    }
+
+    private func openVNC() {
+        isHighPerformance = false
         let restore = originalSize.map { (width: Int($0.width), height: Int($0.height)) }
         let session = RFBSession(
             host: address, port: port,
             credentials: RFBCredentials(username: username, password: password),
             originalSize: restore
         )
-        self.session = session
-        listener?.cancel()
+        self.session = .vnc(session)
         listener = Task { [weak self] in
             do {
                 try await session.start()
@@ -87,6 +176,78 @@ final class SessionModel: Identifiable {
                 guard let self else { return }
                 self.handle(event)
             }
+        }
+    }
+
+    private func openHighPerformance() {
+        isHighPerformance = true
+        let logical = Self.logicalSize(for: viewport)
+        let session: HPSession
+        do {
+            session = try HPSession(
+                host: address, port: port,
+                credentials: RFBCredentials(username: username, password: password),
+                logicalWidth: logical.width, logicalHeight: logical.height, scale: 2
+            )
+        } catch {
+            fallBackToVNC()
+            return
+        }
+        self.session = .hp(session)
+        if audio == nil {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
+            try? AVAudioSession.sharedInstance().setActive(true)
+            audio = try? HPAudioPlayer()
+        }
+        listener = Task { [weak self] in
+            do {
+                try await session.start()
+            } catch HPSessionError.loginFailed {
+                self?.connectionLost(HPSessionError.loginFailed.localizedDescription)
+                return
+            } catch {
+                guard let self else { return }
+                if self.everConnected {
+                    self.connectionLost(error.localizedDescription)
+                } else {
+                    self.fallBackToVNC()
+                }
+                return
+            }
+            for await event in session.events {
+                guard let self else { return }
+                self.handle(event)
+            }
+        }
+    }
+
+    /// High Performance isn't available (older Mac, Intel, setting off on the Mac): use standard Screen Sharing.
+    private func fallBackToVNC() {
+        useHighPerformance = false
+        session = nil
+        openVNC()
+    }
+
+    /// Points for the Mac's virtual display: the view's size, kept inside the 3840×2160 backing cap at 2×.
+    static func logicalSize(for points: CGSize) -> (width: Int, height: Int) {
+        var w = max(points.width, 640), h = max(points.height, 360)
+        let fit = min(1920 / w, 1080 / h, 1)
+        w *= fit
+        h *= fit
+        return (Int(w) & ~1, Int(h) & ~1)
+    }
+
+    /// The screen pane changed size; High Performance sessions resize the Mac's display to match.
+    func viewportChanged(_ size: CGSize) {
+        guard size.width > 0, size.height > 0, size != viewport else { return }
+        viewport = size
+        guard case .hp(let session) = session, phase == .connected else { return }
+        resizeTask?.cancel()
+        let logical = Self.logicalSize(for: size)
+        resizeTask = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            await session.resize(logicalWidth: logical.width, logicalHeight: logical.height, scale: 2)
         }
     }
 
@@ -196,6 +357,35 @@ final class SessionModel: Identifiable {
         }
     }
 
+    private func handle(_ event: HPEvent) {
+        switch event {
+        case .connected(let name, let width, let height):
+            remoteName = name
+            if width > 0 { remoteSize = CGSize(width: width, height: height) }
+            everConnected = true
+            attempts = 0
+            phase = .connected
+        case .canvas(let width, let height):
+            if !everConnected || pointer == .zero { pointer = CGPoint(x: width / 2, y: height / 2) }
+            remoteSize = CGSize(width: width, height: height)
+        case .tile(let frame, let row, let canvasWidth, let canvasHeight):
+            display?.drawTile(frame.pixelBuffer, row: row, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
+            hasFrame = true
+            revision += 1
+        case .cursor(let image):
+            let shape = RemoteCursor(width: image.width, height: image.height, pixels: image.bgra, hotspot: CGPoint(x: image.hotspotX, y: image.hotspotY))
+            display?.setCursor(shape)
+            cursor = shape
+            revision += 1
+        case .clipboard(let text):
+            remoteClipboard = text
+        case .audio(let packet):
+            audio?.enqueue(packet)
+        case .disconnected(let reason):
+            if let reason, !reason.isEmpty { connectionLost(reason) }
+        }
+    }
+
     private func fail(_ message: String) {
         let title = phase == .connected ? "Disconnected" : "Can't Connect"
         phase = .disconnected
@@ -204,7 +394,7 @@ final class SessionModel: Identifiable {
 
     // MARK: Input, delivered in order
 
-    private func send(_ action: @escaping @Sendable (RFBSession) async -> Void) {
+    private func send(_ action: @escaping @Sendable (Backend) async -> Void) {
         inputQueue.append(action)
         guard !draining, let session else { return }
         draining = true
@@ -224,7 +414,7 @@ final class SessionModel: Identifiable {
     func move(to point: CGPoint) {
         let p = clamp(point)
         pointer = p
-        send { await $0.movePointer(to: p) }
+        send { await $0.move(p) }
     }
 
     func click(at point: CGPoint, button: RFBSession.MouseButton = .left, count: Int = 1) {
@@ -236,13 +426,13 @@ final class SessionModel: Identifiable {
     func press(at point: CGPoint) {
         let p = clamp(point)
         pointer = p
-        send { await $0.press(.left, at: p) }
+        send { await $0.press(p) }
     }
 
     func release(at point: CGPoint) {
         let p = clamp(point)
         pointer = p
-        send { await $0.release(.left, at: p) }
+        send { await $0.release(p) }
     }
 
     func scroll(dx: Int, dy: Int) {
@@ -265,15 +455,15 @@ final class SessionModel: Identifiable {
         var width = Int((CGFloat(height) * aspect).rounded())
         width -= width % 2
         let requested = width
-        send { await $0.requestDesktopSize(width: requested, height: height) }
+        send { if case .vnc(let s) = $0 { await s.requestDesktopSize(width: requested, height: height) } }
     }
 
     func restoreDesktop() {
-        send { await $0.restoreDesktopSize() }
+        send { if case .vnc(let s) = $0 { await s.restoreDesktopSize() } }
     }
 
     func refresh() {
-        send { await $0.refresh() }
+        send { if case .vnc(let s) = $0 { await s.refresh() } }
     }
 
     func sendClipboard(_ text: String) {
