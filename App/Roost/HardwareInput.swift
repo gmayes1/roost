@@ -5,9 +5,7 @@ import UIKit
 /// Raw keyboard and mouse input through GameController.
 ///
 /// `GCKeyboard` reports every key by its hardware code, so modifiers on their own, Caps Lock and the right-hand
-/// modifiers reach the Mac exactly as pressed. `GCMouse` reports raw movement and every button: while the mouse
-/// is captured (pointer lock) it drives the Mac's pointer directly; otherwise UIKit handles the pointer and only
-/// the extra buttons come through here (back and forward).
+/// modifiers reach the Mac exactly as pressed. `GCMouse` adds the mouse's extra buttons (back and forward).
 @MainActor
 final class HardwareInput {
     private weak var model: SessionModel?
@@ -16,7 +14,6 @@ final class HardwareInput {
     private(set) var keyboardLive = false
     private(set) var mouseConnected = false
     var onMouseConnectionChange: ((Bool) -> Void)?
-    private var scrollRemainder = CGSize.zero
     private var held: Set<UInt32> = []
 
     func start(model: SessionModel) {
@@ -50,7 +47,6 @@ final class HardwareInput {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
         GCKeyboard.coalesced?.keyboardInput?.keyChangedHandler = nil
-        GCMouse.current?.mouseInput?.mouseMovedHandler = nil
         releaseHeldKeys()
     }
 
@@ -72,66 +68,21 @@ final class HardwareInput {
         keyboardLive = true
         guard let model, model.phase == .connected, let keysym = Self.keysym(for: code) else { return }
         if pressed { held.insert(keysym) } else { held.remove(keysym) }
-        if pressed, model.wantsPointerCapture,
-           held.isSuperset(of: [Keysym.control, Keysym.option]) {
-            model.wantsPointerCapture = false
-        }
         model.key(keysym, down: pressed)
     }
 
     // MARK: Mouse
 
+    /// UIKit drives the pointer, clicks and scrolling; GameController adds the buttons UIKit doesn't report.
     private func attachMouse() {
         let mouse = GCMouse.current
         mouseConnected = mouse != nil
         onMouseConnectionChange?(mouseConnected)
-        guard let input = mouse?.mouseInput else { return }
-        input.mouseMovedHandler = { [weak self] _, dx, dy in
-            MainActor.assumeIsolated { self?.moved(dx: CGFloat(dx), dy: CGFloat(dy)) }
-        }
-        input.leftButton.pressedChangedHandler = { [weak self] _, _, pressed in
-            MainActor.assumeIsolated { self?.button(.left, pressed) }
-        }
-        input.rightButton?.pressedChangedHandler = { [weak self] _, _, pressed in
-            MainActor.assumeIsolated { self?.button(.right, pressed) }
-        }
-        input.middleButton?.pressedChangedHandler = { [weak self] _, _, pressed in
-            MainActor.assumeIsolated { self?.button(.middle, pressed) }
-        }
-        input.scroll.valueChangedHandler = { [weak self] _, x, y in
-            MainActor.assumeIsolated { self?.scrolled(x: CGFloat(x), y: CGFloat(y)) }
-        }
-        for (index, extra) in (input.auxiliaryButtons ?? []).enumerated() {
+        for (index, extra) in (mouse?.mouseInput?.auxiliaryButtons ?? []).enumerated() {
             extra.pressedChangedHandler = { [weak self] _, _, pressed in
                 MainActor.assumeIsolated { if pressed { self?.auxiliary(index) } }
             }
         }
-    }
-
-    private var captured: Bool {
-        guard let model else { return false }
-        return model.pointerLocked && model.phase == .connected
-    }
-
-    private func moved(dx: CGFloat, dy: CGFloat) {
-        guard captured, let model else { return }
-        let gain = max(1, model.remoteSize.width / 1600)
-        model.nudge(dx: dx * gain, dy: -dy * gain)
-    }
-
-    private func button(_ button: RFBSession.MouseButton, _ pressed: Bool) {
-        guard captured, let model else { return }
-        model.button(button, down: pressed)
-    }
-
-    private func scrolled(x: CGFloat, y: CGFloat) {
-        guard captured, let model else { return }
-        scrollRemainder.width += x
-        scrollRemainder.height += y
-        let ticksX = Int(scrollRemainder.width), ticksY = Int(scrollRemainder.height)
-        scrollRemainder.width -= CGFloat(ticksX)
-        scrollRemainder.height -= CGFloat(ticksY)
-        if ticksX != 0 || ticksY != 0 { model.scroll(dx: ticksX, dy: -ticksY) }
     }
 
     /// Thumb buttons: back and forward in the Mac's frontmost app.

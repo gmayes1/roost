@@ -84,7 +84,9 @@ struct HostListView: View {
             } message: { host in
                 Text("\(host.name) and its saved password will be removed from this iPhone.")
             }
-            .background { SessionPresenter(session: $session) }
+            .fullScreenCover(item: $session) { model in
+                SessionView(model: model)
+            }
         }
     }
 
@@ -99,6 +101,7 @@ struct HostListView: View {
             username: host.username, password: password, highPerformance: host.highPerformance
         )
         model.onHighPerformanceChange = { host.highPerformance = $0 }
+        model.onClose = { session = nil }
         session = model
         model.connect()
     }

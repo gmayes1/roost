@@ -62,16 +62,6 @@ enum Backend: Sendable {
         }
     }
 
-    func pressButton(_ button: RFBSession.MouseButton, at p: CGPoint, down: Bool) async {
-        switch self {
-        case .vnc(let s):
-            if down { await s.press(button, at: p) } else { await s.release(button, at: p) }
-        case .hp(let s):
-            let hpButton: HPPointerButtons = button == .right ? .right : button == .middle ? .middle : .left
-            if down { await s.press(hpButton, at: p) } else { await s.release(hpButton, at: p) }
-        }
-    }
-
     func tap(_ keysym: UInt32, modifiers: [UInt32]) async {
         switch self {
         case .vnc(let s): await s.tap(keysym, modifiers: modifiers)
@@ -146,9 +136,6 @@ final class SessionModel: Identifiable {
     var stickyModifiers: [UInt32] = []
     /// Bumped on every click so the view can play a haptic.
     private(set) var clickCount = 0
-    /// The user asked to capture a connected mouse (pointer lock); `pointerLocked` is what the system granted.
-    var wantsPointerCapture = false
-    var pointerLocked = false
     /// Set by the session host so close works however the session was presented.
     @ObservationIgnored var onClose: (() -> Void)?
     @ObservationIgnored let pictureInPicture = PictureInPicture()
@@ -567,17 +554,6 @@ final class SessionModel: Identifiable {
 
     func key(_ keysym: UInt32, down: Bool) {
         send { await $0.key(keysym, down: down) }
-    }
-
-    func button(_ button: RFBSession.MouseButton, down: Bool) {
-        let p = pointer
-        if down { clickCount += 1 }
-        send { await $0.pressButton(button, at: p, down: down) }
-    }
-
-    /// Moves the pointer by a raw mouse delta (captured mouse), in remote pixels.
-    func nudge(dx: CGFloat, dy: CGFloat) {
-        move(to: CGPoint(x: pointer.x + dx, y: pointer.y + dy))
     }
 
     func tap(_ keysym: UInt32, modifiers: [UInt32] = []) {

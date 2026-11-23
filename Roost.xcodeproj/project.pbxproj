@@ -11,7 +11,6 @@
 		04B585FA87D47450CEB63613 /* NearbyMacs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C0BC01CE85EA0C127DA9A4C /* NearbyMacs.swift */; };
 		0C13DD809C01925F7E8655EE /* SessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EFD96BFCE26D89E2F5292BD /* SessionView.swift */; };
 		17CED9B269C921EDB140882A /* MouseGestures.swift in Sources */ = {isa = PBXBuildFile; fileRef = D86123991A96C5E374C88A8E /* MouseGestures.swift */; };
-		3601204A53CEE06B550CB87C /* SessionPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB37A98E945056DE2E6685B3 /* SessionPresenter.swift */; };
 		3CDC86ADC45711099E28ABB6 /* DecodeProbeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40777E41C01F30A625156988 /* DecodeProbeTests.swift */; };
 		4291BE82855BCD0CD922D282 /* hevc444.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 72FCA4D15752FFE7B056BE6B /* hevc444.mp4 */; };
 		4CC732D4975E948A8E00CBD0 /* MetalSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55BF8CDD473FD2D017920112 /* MetalSurface.swift */; };
@@ -58,7 +57,6 @@
 		A8CE65041F285C40A63F1EA5 /* HingeObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HingeObserver.swift; sourceTree = "<group>"; };
 		BE9CE115F8AF32DCC1842366 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		D86123991A96C5E374C88A8E /* MouseGestures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MouseGestures.swift; sourceTree = "<group>"; };
-		DB37A98E945056DE2E6685B3 /* SessionPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionPresenter.swift; sourceTree = "<group>"; };
 		E7E3E24A4E0565347B4B7E63 /* RoostDeviceTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = RoostDeviceTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		FD8C8883737555E2DE7B6C79 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -137,7 +135,6 @@
 				A69F012502EE7C2D556B07F7 /* RoostApp.swift */,
 				257771F0571AF50B654E3392 /* RoostIntents.swift */,
 				8E16D942B855407815C7BE3D /* SessionModel.swift */,
-				DB37A98E945056DE2E6685B3 /* SessionPresenter.swift */,
 				5EFD96BFCE26D89E2F5292BD /* SessionView.swift */,
 			);
 			name = Roost;
@@ -273,7 +270,6 @@
 				ECBAECE90D16FF9CE97B098D /* RoostApp.swift in Sources */,
 				D25160BF390B076D3F272EF4 /* RoostIntents.swift in Sources */,
 				FDE03A188A4337362D842396 /* SessionModel.swift in Sources */,
-				3601204A53CEE06B550CB87C /* SessionPresenter.swift in Sources */,
 				0C13DD809C01925F7E8655EE /* SessionView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

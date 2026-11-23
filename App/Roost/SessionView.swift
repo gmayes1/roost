@@ -33,7 +33,6 @@ struct SessionView: View {
     @State private var magnifying = false
     @State private var softKeyboard = false
     @State private var hardware = HardwareInput()
-    @State private var mouseConnected = false
     @State private var posture: DuoPosture = .unknown
     @State private var trackpad = Trackpad()
     @State private var wheel = ScrollAccumulator()
@@ -86,7 +85,6 @@ struct SessionView: View {
             }
             .onAppear {
                 focus = .canvas
-                hardware.onMouseConnectionChange = { mouseConnected = $0 }
                 hardware.start(model: model)
             }
             .onDisappear { hardware.stop() }
@@ -233,10 +231,9 @@ struct SessionView: View {
     private var keyStrip: some View {
         HStack(spacing: 6) {
             if showArrows {
-                Button("Back", systemImage: "chevron.left") {
+                stripButton(Image(systemName: "chevron.left"), label: "Back") {
                     withAnimation(.snappy) { showArrows = false }
                 }
-                .labelStyle(.iconOnly)
                 keyButton("←") { model.tap(Keysym.left, modifiers: model.takeStickyModifiers()) }
                 keyButton("↑") { model.tap(Keysym.up, modifiers: model.takeStickyModifiers()) }
                 keyButton("↓") { model.tap(Keysym.down, modifiers: model.takeStickyModifiers()) }
@@ -247,16 +244,22 @@ struct SessionView: View {
                 modifierToggle("⌥", Keysym.option)
                 modifierToggle("⌃", Keysym.control)
                 modifierToggle("⇧", Keysym.shift)
-                Button("Arrow Keys", systemImage: "arrow.up.and.down.and.arrow.left.and.right") {
+                stripButton(Image(systemName: "arrow.up.and.down.and.arrow.left.and.right"), label: "Arrow Keys") {
                     withAnimation(.snappy) { showArrows = true }
                 }
-                .labelStyle(.iconOnly)
             }
         }
         .buttonStyle(.glass)
-        .controlSize(.large)
+        .buttonBorderShape(.capsule)
         .transition(.blurReplace)
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 4)
+    }
+
+    private func stripButton(_ image: Image, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            image.frame(maxWidth: .infinity, minHeight: 28)
+        }
+        .accessibilityLabel(label)
     }
 
     // MARK: Trackpad
@@ -336,18 +339,6 @@ struct SessionView: View {
             .popoverTip(BoltTip())
         }
         .visibilityPriority(ToolbarItemVisibilityPriority(higherThan: .high))
-
-        if mouseConnected {
-            ToolbarItem {
-                Button(
-                    model.wantsPointerCapture ? "Release Mouse (⌃⌥)" : "Capture Mouse",
-                    systemImage: model.pointerLocked ? "computermouse.fill" : "computermouse"
-                ) {
-                    model.wantsPointerCapture.toggle()
-                }
-                .popoverTip(CaptureTip())
-            }
-        }
 
         ToolbarOverflowMenu {
             Button("Connection Info", systemImage: "gauge.with.dots.needle.67percent") {
@@ -559,14 +550,21 @@ struct SessionView: View {
     }
 
     private func keyButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .font(.body.monospaced())
+        Button(action: action) {
+            Text(title)
+                .font(.body.monospaced())
+                .lineLimit(1)
+                .fixedSize()
+                .frame(maxWidth: .infinity, minHeight: 28)
+        }
     }
 
     private func modifierToggle(_ title: String, _ keysym: UInt32) -> some View {
         let on = model.stickyModifiers.contains(keysym)
-        return Button(title) {
+        return Button {
             model.toggleSticky(keysym)
+        } label: {
+            Text(title).frame(maxWidth: .infinity, minHeight: 28)
         }
         .font(.body.weight(on ? .bold : .regular))
         .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
@@ -770,11 +768,6 @@ struct TrackpadTip: Tip {
     var rules: [Rule] { #Rule(Self.$used) { $0 == false } }
 }
 
-struct CaptureTip: Tip {
-    var title: Text { Text("Capture Your Mouse") }
-    var message: Text? { Text("Your mouse drives the Mac directly, with every button. Press Control-Option or tap here to let go.") }
-    var image: Image? { Image(systemName: "computermouse") }
-}
 
 /// Hosts the Picture in Picture layer under the Metal surface, so PiP can start from the live screen.
 private struct PictureInPictureLayer: UIViewRepresentable {
