@@ -1,6 +1,7 @@
 import CoreGraphics
 import CoreVideo
 import Foundation
+import os
 
 /// Something the High Performance session reports to its owner.
 public enum HPEvent: @unchecked Sendable {
@@ -97,6 +98,18 @@ public actor HPSession {
         (events, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(64))
     }
 
+    private static let logger = Logger(subsystem: "com.maderastudios.roost", category: "hp")
+    private var loggedFirstPacket = false
+    private var loggedFirstFrame = false
+
+    /// Stage markers for diagnosing a session; printed in debug builds, logged always.
+    private func trace(_ message: String) {
+        Self.logger.notice("\(message, privacy: .public)")
+        #if DEBUG
+        print("ROOST-HP", message)
+        #endif
+    }
+
     static func randomBytes(_ count: Int) -> [UInt8] { (0..<count).map { _ in .random(in: .min ... .max) } }
     static func now() -> Double { ProcessInfo.processInfo.systemUptime }
 
@@ -129,6 +142,7 @@ public actor HPSession {
             try await warmUp()
             try await handshake()
         } catch {
+            trace("handshake failed: \(error)")
             await shutdown()
             throw error
         }
@@ -155,6 +169,7 @@ public actor HPSession {
 
     private func fail(_ reason: String) async {
         guard !stopped else { return }
+        trace("failed: \(reason)")
         await shutdown()
         continuation.yield(.disconnected(reason))
         continuation.finish()
@@ -181,6 +196,7 @@ public actor HPSession {
         let count = Int(try await transport.readUInt8())
         guard count > 0 else { throw HPSessionError.protocolError("server refused the connection") }
         let types = try await transport.read(count)
+        trace("security types \(types)")
         guard types.contains(33) else { throw HPSessionError.notHighPerformance }
 
         try await transport.write([0x21, 0, 0, 0, 0x0a, 0x01, 0x00] + Array("RSA1".utf8) + [0, 0, 0, 0])
@@ -188,6 +204,7 @@ public actor HPSession {
         var keyReader = HPByteReader(keyBody)
         _ = try keyReader.bytes(2)
         let serverKey = try keyReader.bytes(Int(try keyReader.u32()))
+        trace("host key \(serverKey.count) bytes")
 
         try await transport.write(try HPSRPClient.identityMessage(username: credentials.username, serverKeyDER: serverKey))
         let challengeBody = try await transport.read(Int(try await transport.readUInt32()))
@@ -197,18 +214,22 @@ public actor HPSession {
         } catch HPSRPClient.Failure.challengeTooShort {
             throw HPSessionError.protocolError("this Mac declined the SRP login")
         }
+        trace("SRP challenge, \(challenge.iterations) iterations")
         let password = credentials.password
         let proof = try await Task.detached(priority: .userInitiated) {
             try HPSRPClient.prove(challenge, password: password)
         }.value
         try await transport.write(HPSRPClient.proofMessage(proof, options: challenge.options))
         _ = try await transport.read(Int(try await transport.readUInt32()))
-        guard try await transport.readUInt32() == 0 else { throw HPSessionError.loginFailed }
+        let result = try await transport.readUInt32()
+        trace("login result \(result)")
+        guard result == 0 else { throw HPSessionError.loginFailed }
 
         try await transport.write([0xC1])
         let head = try await transport.read(24)
         let nameLength = Int(UInt32(head[20]) << 24 | UInt32(head[21]) << 16 | UInt32(head[22]) << 8 | UInt32(head[23]))
         let name = String(decoding: try await transport.read(nameLength), as: UTF8.self)
+        trace("server init \(name)")
 
         try await transport.write(HPMessages.viewerInfoWithFollowUp())
         try await Task.sleep(for: .milliseconds(100))
@@ -239,6 +260,7 @@ public actor HPSession {
         guard let rekey else { throw HPSessionError.rateLimited }
         let (key, iv) = try HPRekey.unwrap(payload36: rekeyPayload(rekey), wrapKey: proof.wrapKey)
         contentKey = key
+        trace("re-key ok, \(pending.count) bytes pending")
         try await transport.write(HPMessages.setEncryptionToggle)
         try await Task.sleep(for: .milliseconds(200))
         sealer = try HPRecordSealer(contentKey: key, contentIV: iv)
@@ -347,6 +369,7 @@ public actor HPSession {
             return
         }
         answered = true
+        trace("answer \(answer.width)x\(answer.height), \(answer.tiles) tiles")
         tileCount = max(answer.tiles, 1)
         tracker.tileCount = tileCount
         updateCanvas(width: answer.width, height: answer.height)
@@ -354,6 +377,7 @@ public actor HPSession {
 
     private func handleLayout(_ layout: HPDisplayLayout) async throws {
         let size = (layout.backingWidth, layout.backingHeight)
+        trace("layout scaled \(layout.scaledWidth)x\(layout.scaledHeight) backing \(size.0)x\(size.1)")
         if let previous = backing, previous != size {
             tracker.noteReoffer(at: Self.now())
             try await send(try reoffer())
@@ -398,7 +422,14 @@ public actor HPSession {
     }
 
     private func receiveVideo(_ datagram: [UInt8]) {
-        guard HPRTCP.classify(datagram) == .rtp, let packet = videoReceiver.unprotect(datagram) else { return }
+        guard HPRTCP.classify(datagram) == .rtp, let packet = videoReceiver.unprotect(datagram) else {
+            if !loggedFirstPacket { trace("video datagram \(datagram.count) bytes did not authenticate") }
+            return
+        }
+        if !loggedFirstPacket {
+            loggedFirstPacket = true
+            trace("first video packet ssrc \(packet.ssrc) pt \(packet.payloadType)")
+        }
         let now = Self.now()
         policy.noteVideoPacket(at: now)
         tracker.observe(ssrc: packet.ssrc, at: now)
@@ -411,6 +442,7 @@ public actor HPSession {
     private func adoptGroupIfNeeded(now: Double) {
         guard let group = tracker.evaluate(now: now) else { return }
         currentGroup = group
+        trace("adopted tile group base \(group.base) count \(group.count)")
         var indexes: [UInt32: Int] = [:]
         for (index, ssrc) in group.ssrcs.enumerated() { indexes[ssrc] = index }
         assembler = HPAccessUnitAssembler(tileIndexes: indexes)
@@ -431,6 +463,10 @@ public actor HPSession {
     private func deliver(_ frame: HPDecodedFrame) {
         let now = Self.now()
         lastPicture = now
+        if !loggedFirstFrame {
+            loggedFirstFrame = true
+            trace("first decoded tile \(frame.tile) height \(frame.height)")
+        }
         tracker.noteDecodedFrame(at: now)
         guard canvas.width > 0 else { return }
         continuation.yield(.tile(frame, row: frame.tile * frame.height, canvasWidth: canvas.width, canvasHeight: canvas.height))
@@ -438,6 +474,7 @@ public actor HPSession {
 
     private func decoderProblem(_ problem: HPDecoderProblem) {
         let now = Self.now()
+        trace("decoder problem \(problem)")
         switch problem {
         case .missingParameterSets(let tile): requestKeyframe(tiles: [tile], reason: .missingParameterSets, now: now)
         case .decodeFailed(let tile, _): requestKeyframe(tiles: [tile], reason: .decoderRejected, now: now)
