@@ -1,7 +1,7 @@
 import Foundation
 
 /// A decrypted RTP packet as delivered to the video layer; `arrival` is seconds on any monotonic clock.
-public struct HPRTPPacket: Sendable, Equatable {
+public struct HPVideoPacket: Sendable, Equatable {
     public var ssrc: UInt32
     public var sequence: UInt16
     public var timestamp: UInt32
@@ -61,7 +61,7 @@ public struct HPHEVCDepacketizer: Sendable {
     }
 
     /// Consumes one packet and returns the NAL units it completes, in order.
-    public mutating func depacketize(_ packet: HPRTPPacket) -> [HPNALUnit] {
+    public mutating func depacketize(_ packet: HPVideoPacket) -> [HPNALUnit] {
         let p = packet.payload
         guard p.count >= 4 else {
             fragments[packet.ssrc] = nil
@@ -94,7 +94,7 @@ public struct HPHEVCDepacketizer: Sendable {
         }
     }
 
-    private mutating func fragment(_ packet: HPRTPPacket) -> [HPNALUnit] {
+    private mutating func fragment(_ packet: HPVideoPacket) -> [HPNALUnit] {
         let p = packet.payload
         guard p.count >= 5 else {
             fragments[packet.ssrc] = nil
@@ -129,5 +129,12 @@ public struct HPHEVCDepacketizer: Sendable {
         }
         fragments[packet.ssrc] = frag
         return []
+    }
+}
+
+extension HPVideoPacket {
+    /// Wraps a decrypted SRTP packet with its arrival time.
+    public init(_ packet: HPRTPPacket, arrival: Double) {
+        self.init(ssrc: packet.ssrc, sequence: packet.sequence, timestamp: packet.timestamp, marker: packet.marker, payload: packet.payload, arrival: arrival)
     }
 }

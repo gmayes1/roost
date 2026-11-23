@@ -17,8 +17,8 @@ private func hpHex(_ s: String) -> [UInt8] {
 
 private func packet(
     ssrc: UInt32 = 1, seq: UInt16, ts: UInt32 = 1000, marker: Bool = false, payload: [UInt8], at t: Double = 0
-) -> HPRTPPacket {
-    HPRTPPacket(ssrc: ssrc, sequence: seq, timestamp: ts, marker: marker, payload: payload, arrival: t)
+) -> HPVideoPacket {
+    HPVideoPacket(ssrc: ssrc, sequence: seq, timestamp: ts, marker: marker, payload: payload, arrival: t)
 }
 
 private func single(type: UInt8, donl: UInt16, body: [UInt8] = [0xaa]) -> [UInt8] {
@@ -228,7 +228,7 @@ struct HPAccessUnitTests {
 
     private func unit(
         ssrc: UInt32 = 1, from seq: UInt16, ts: UInt32, donl: UInt16, type: UInt8 = 1, count: Int = 1, at t: Double = 0
-    ) -> [HPRTPPacket] {
+    ) -> [HPVideoPacket] {
         (0 ..< count).map { i in
             let s = seq &+ UInt16(i)
             let payload: [UInt8]

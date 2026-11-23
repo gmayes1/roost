@@ -42,7 +42,7 @@ public struct HPAccessUnitBatch: Sendable, Equatable {
 /// Groups packets into access units per SSRC, checks completeness and orders units across tiles.
 public struct HPAccessUnitAssembler: Sendable {
     private struct Pending: Sendable {
-        var packets: [UInt16: HPRTPPacket] = [:]
+        var packets: [UInt16: HPVideoPacket] = [:]
         var firstArrival: Double
         var marker: UInt16?
     }
@@ -50,7 +50,7 @@ public struct HPAccessUnitAssembler: Sendable {
     private struct Run {
         var first: UInt16
         var last: UInt16
-        var packets: [HPRTPPacket]
+        var packets: [HPVideoPacket]
     }
 
     private struct Stream: Sendable {
@@ -79,7 +79,7 @@ public struct HPAccessUnitAssembler: Sendable {
     }
 
     /// Adds one packet; packets from SSRCs without a tile index are ignored.
-    public mutating func ingest(_ packet: HPRTPPacket) {
+    public mutating func ingest(_ packet: HPVideoPacket) {
         guard tileIndexes[packet.ssrc] != nil else { return }
         var stream = streams[packet.ssrc] ?? Stream()
         var pending = stream.pending[packet.timestamp] ?? Pending(firstArrival: packet.arrival)
@@ -114,7 +114,7 @@ public struct HPAccessUnitAssembler: Sendable {
             length += 1
         }
         guard length == pending.packets.count else { return nil }
-        var packets: [HPRTPPacket] = []
+        var packets: [HPVideoPacket] = []
         var s = first
         for _ in 0 ..< length {
             packets.append(pending.packets[s]!)
