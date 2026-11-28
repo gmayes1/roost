@@ -1,17 +1,35 @@
 import Foundation
 import Network
 
+/// True when a connection failed because the network or name lookup was briefly unavailable, as happens
+/// while the iPhone changes networks or Tailscale reconnects.
+public func isNetworkUnavailable(_ error: any Error) -> Bool {
+    if case Transport.Failure.unreachable = error { return true }
+    return false
+}
+
 /// Buffered, ordered byte stream over a TCP `NetworkConnection`.
 actor Transport {
     enum Failure: Error, LocalizedError {
         case closed
         case connectionFailed(String)
+        /// The network or the name lookup isn't available right now; worth retrying once it comes back.
+        case unreachable(String)
 
         var errorDescription: String? {
             switch self {
             case .closed: "The connection was closed."
-            case .connectionFailed(let reason): reason
+            case .connectionFailed(let reason), .unreachable(let reason): reason
             }
+        }
+    }
+
+    nonisolated static func failure(_ error: NWError) -> Failure {
+        switch error {
+        case .dns, .posix(.ETIMEDOUT), .posix(.EHOSTUNREACH), .posix(.ENETUNREACH), .posix(.EHOSTDOWN), .posix(.ENETDOWN):
+            .unreachable(describe(error))
+        default:
+            .connectionFailed(describe(error))
         }
     }
 
@@ -43,7 +61,7 @@ actor Transport {
                 for await state in states {
                     switch state {
                     case .waiting(let error), .failed(let error):
-                        throw Failure.connectionFailed(Self.describe(error))
+                        throw Self.failure(error)
                     case .cancelled:
                         throw Failure.closed
                     default:
@@ -61,7 +79,7 @@ actor Transport {
         switch error {
         case .posix(.ECONNREFUSED):
             "The Mac refused the connection. Check that Screen Sharing is on and the port is right."
-        case .posix(.ETIMEDOUT), .posix(.EHOSTUNREACH), .posix(.ENETUNREACH), .posix(.EHOSTDOWN):
+        case .posix(.ETIMEDOUT), .posix(.EHOSTUNREACH), .posix(.ENETUNREACH), .posix(.EHOSTDOWN), .posix(.ENETDOWN):
             "Can't reach the Mac. Check that it's awake and that Tailscale is connected on this iPhone."
         case .dns:
             "Can't find that address. Check the Mac's name, and that Tailscale is connected on this iPhone."
@@ -120,7 +138,7 @@ actor Transport {
         do {
             try await connection.send(bytes)
         } catch let error as NWError {
-            throw Failure.connectionFailed(Self.describe(error))
+            throw Self.failure(error)
         }
     }
 
@@ -130,7 +148,7 @@ actor Transport {
         do {
             message = try await connection.receive(atLeast: 1, atMost: 1 << 20)
         } catch let error as NWError {
-            throw Failure.connectionFailed(Self.describe(error))
+            throw Self.failure(error)
         }
         if message.content.isEmpty, message.metadata.endOfStream { throw Failure.closed }
         if cursor > 0, cursor == buffer.count {

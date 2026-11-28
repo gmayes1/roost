@@ -148,6 +148,11 @@ final class SessionModel: Identifiable {
     @ObservationIgnored private var everConnected = false
     @ObservationIgnored private var userClosed = false
     @ObservationIgnored private var isActive = true
+    /// The address actually dialled: the looked-up IP when the lookup works, else the last one that did.
+    @ObservationIgnored private var dialAddress: String
+    @ObservationIgnored private var resolving: Task<Void, Never>?
+    /// When a connection waiting for the network gives up and reports the failure.
+    @ObservationIgnored private var networkDeadline: Date?
     @ObservationIgnored private var attempts = 0
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
@@ -156,6 +161,7 @@ final class SessionModel: Identifiable {
         wantsHighPerformance = highPerformance
         useHighPerformance = highPerformance
         self.address = address
+        dialAddress = address
         self.port = port
         self.username = username
         self.password = password
@@ -169,6 +175,7 @@ final class SessionModel: Identifiable {
             fail("This iPhone doesn't support Metal 4, which Roost uses to draw the Mac's screen.")
             return
         }
+        networkDeadline = nil
         open()
         startMeter()
         watchNetwork()
@@ -228,10 +235,17 @@ final class SessionModel: Identifiable {
     private func open() {
         canResize = false
         listener?.cancel()
-        if useHighPerformance {
-            openHighPerformance()
-        } else {
-            openVNC()
+        resolving?.cancel()
+        resolving = Task { [weak self] in
+            guard let self else { return }
+            let host = await HostResolver.address(for: self.address)
+            guard !Task.isCancelled, !self.userClosed else { return }
+            self.dialAddress = host
+            if self.useHighPerformance {
+                self.openHighPerformance()
+            } else {
+                self.openVNC()
+            }
         }
     }
 
@@ -240,7 +254,7 @@ final class SessionModel: Identifiable {
         stage = fallbackReason == nil ? "Connecting to \(title)…" : "Using standard Screen Sharing…"
         let restore = originalSize.map { (width: Int($0.width), height: Int($0.height)) }
         let session = RFBSession(
-            host: address, port: port,
+            host: dialAddress, port: port,
             credentials: RFBCredentials(username: username, password: password),
             originalSize: restore
         )
@@ -249,7 +263,12 @@ final class SessionModel: Identifiable {
             do {
                 try await session.start()
             } catch {
-                self?.connectionLost(error.localizedDescription)
+                guard let self else { return }
+                if isNetworkUnavailable(error) {
+                    self.waitForNetwork(error.localizedDescription)
+                } else {
+                    self.connectionLost(error.localizedDescription)
+                }
                 return
             }
             for await event in session.events {
@@ -266,7 +285,7 @@ final class SessionModel: Identifiable {
         let session: HPSession
         do {
             session = try HPSession(
-                host: address, port: port,
+                host: dialAddress, port: port,
                 credentials: RFBCredentials(username: username, password: password),
                 logicalWidth: logical.width, logicalHeight: logical.height, scale: 2
             )
@@ -288,7 +307,9 @@ final class SessionModel: Identifiable {
                 return
             } catch {
                 guard let self else { return }
-                if self.everConnected {
+                if isNetworkUnavailable(error) {
+                    self.waitForNetwork(error.localizedDescription)
+                } else if self.everConnected {
                     self.connectionLost(error.localizedDescription)
                 } else {
                     self.fallBackToVNC(error.localizedDescription)
@@ -352,6 +373,7 @@ final class SessionModel: Identifiable {
 
     func disconnect() {
         userClosed = true
+        resolving?.cancel()
         meter?.cancel()
         pathWatcher?.cancel()
         pictureInPicture.stop()
@@ -364,6 +386,27 @@ final class SessionModel: Identifiable {
     }
 
     // MARK: Staying signed in
+
+    /// The network or name lookup dropped out, usually for a few seconds while the iPhone changes networks or
+    /// Tailscale reconnects: keep trying quietly for up to 45 seconds before reporting it.
+    private func waitForNetwork(_ reason: String) {
+        session = nil
+        guard !userClosed else { return }
+        let deadline = networkDeadline ?? .now + 45
+        networkDeadline = deadline
+        guard Date.now < deadline else {
+            networkDeadline = nil
+            fail(reason)
+            return
+        }
+        phase = everConnected ? .reconnecting : .connecting
+        stage = "Waiting for the network…"
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, !self.userClosed, self.session == nil, self.phase != .disconnected else { return }
+            self.open()
+        }
+    }
 
     /// The first connection failing is reported; later drops retry quietly, and wait for the app to be active.
     private func connectionLost(_ reason: String) {
@@ -440,6 +483,7 @@ final class SessionModel: Identifiable {
             remoteSize = CGSize(width: width, height: height)
             if !everConnected { pointer = CGPoint(x: width / 2, y: height / 2) }
             everConnected = true
+            networkDeadline = nil
             attempts = 0
             phase = .connected
         case .update(let update):
@@ -469,6 +513,7 @@ final class SessionModel: Identifiable {
             remoteName = name
             if width > 0 { remoteSize = CGSize(width: width, height: height) }
             everConnected = true
+            networkDeadline = nil
             attempts = 0
             phase = .connected
         case .canvas(let width, let height):
