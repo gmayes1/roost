@@ -460,9 +460,9 @@ private func annexBNALs(_ data: [UInt8]) -> [[UInt8]] {
     return out
 }
 
+private let ffmpeg = "/opt/homebrew/bin/ffmpeg"
+
 private func encodeHEVC444() throws -> [UInt8]? {
-    let ffmpeg = "/opt/homebrew/bin/ffmpeg"
-    guard FileManager.default.isExecutableFile(atPath: ffmpeg) else { return nil }
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hp-video-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -482,13 +482,10 @@ private func encodeHEVC444() throws -> [UInt8]? {
     return [UInt8](try Data(contentsOf: out))
 }
 
-@Suite("Video decoder")
+@Suite("Video decoder", .enabled(if: FileManager.default.isExecutableFile(atPath: ffmpeg), "needs ffmpeg with libx265 to encode test streams"))
 struct HPVideoDecoderTests {
     @Test func decodesGeneratedHEVC444To444f() throws {
-        guard let stream = try encodeHEVC444() else {
-            withKnownIssue("ffmpeg with libx265 unavailable", isIntermittent: true) { Issue.record("skipped") }
-            return
-        }
+        let stream = try #require(try encodeHEVC444())
         let nals = annexBNALs(stream).map { HPNALUnit(bytes: $0, donl: 0) }
         let types = nals.map(\.type)
         #expect(Set(types).isSuperset(of: [32, 33, 34]))
@@ -516,7 +513,7 @@ struct HPVideoDecoderTests {
     }
 
     @Test func nonBaseTileIRAPDoesNotStartDecoding() throws {
-        guard let stream = try encodeHEVC444() else { return }
+        let stream = try #require(try encodeHEVC444())
         let nals = annexBNALs(stream).map { HPNALUnit(bytes: $0, donl: 0) }
         let log = FrameLog()
         let decoder = HPVideoDecoder()
@@ -530,7 +527,7 @@ struct HPVideoDecoderTests {
     }
 
     @Test func reportsMissingParameterSets() throws {
-        guard let stream = try encodeHEVC444() else { return }
+        let stream = try #require(try encodeHEVC444())
         let nals = annexBNALs(stream).map { HPNALUnit(bytes: $0, donl: 0) }
         let log = FrameLog()
         let decoder = HPVideoDecoder()

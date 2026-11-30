@@ -15,26 +15,26 @@ import Testing
         #expect(layout == .display)
     }
 
-    @Test func halfOpenPortraitSplitsAtHorizontalFold() {
+    @Test func halfOpenPortraitSplitsAtHorizontalFold() throws {
         let layout = DuoLayout.make(posture: .partiallyOpen, content: CGRect(x: 0, y: 82, width: 669, height: 835), window: CGSize(width: 669, height: 951), remoteAspect: aspect)
-        guard case .split(let screen, let deck) = layout else { Issue.record("expected split"); return }
+        let (screen, deck) = try #require(layout.split)
         let fold: CGFloat = 951.0 / 2 - 82
         #expect(screen == CGRect(x: 0, y: 0, width: 669, height: fold - DuoLayout.foldGap))
         #expect(deck.minY == fold + DuoLayout.foldGap)
         #expect(deck.maxY == 835)
     }
 
-    @Test func halfOpenLandscapeSplitsAtVerticalFold() {
+    @Test func halfOpenLandscapeSplitsAtVerticalFold() throws {
         let layout = DuoLayout.make(posture: .partiallyOpen, content: CGRect(x: 0, y: 0, width: 867, height: 635), window: CGSize(width: 951, height: 669), remoteAspect: aspect)
-        guard case .split(let screen, let deck) = layout else { Issue.record("expected split"); return }
+        let (screen, deck) = try #require(layout.split)
         #expect(screen.width == 951.0 / 2 - DuoLayout.foldGap)
         #expect(deck.minX == 951.0 / 2 + DuoLayout.foldGap)
         #expect(deck.maxX == 867)
     }
 
-    @Test func closedPutsScreenOnTopAndDeckBelow() {
+    @Test func closedPutsScreenOnTopAndDeckBelow() throws {
         let layout = DuoLayout.make(posture: .closed, content: CGRect(x: 0, y: 0, width: 382, height: 644), window: CGSize(width: 466, height: 678), remoteAspect: aspect)
-        guard case .split(let screen, let deck) = layout else { Issue.record("expected split"); return }
+        let (screen, deck) = try #require(layout.split)
         let fittedPad = 644 - (382 / aspect).rounded() - DuoLayout.foldGap - DuoLayout.deckChrome
         #expect(deck.height - DuoLayout.deckChrome == fittedPad * 0.25)
         #expect(deck.minY == screen.maxY + DuoLayout.foldGap)
@@ -124,5 +124,12 @@ import Testing
         _ = wheel.ticks(for: CGPoint(x: 0, y: 9))
         wheel.begin()
         #expect(wheel.ticks(for: CGPoint(x: 0, y: 9)) == (0, 0))
+    }
+}
+
+private extension DuoLayout {
+    var split: (screen: CGRect, deck: CGRect)? {
+        if case .split(let screen, let deck) = self { return (screen, deck) }
+        return nil
     }
 }

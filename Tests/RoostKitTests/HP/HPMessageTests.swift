@@ -488,7 +488,7 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
             #expect(try stream.next() == nil)
         }
         stream.appendRecord(pieces[pieces.count - 1])
-        guard case .clipboard(let clipboard)? = try stream.next() else { Issue.record("expected clipboard"); return }
+        let clipboard = try #require(try stream.next()?.clipboard)
         #expect(HPClipboard.choose(from: clipboard.items) == .png(png))
         #expect(stream.pendingCount == 0)
     }
@@ -498,7 +498,7 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
         var stream = HPHostStream()
         stream.appendRecord(Array(message[0..<700]))
         stream.appendRecord(Array(message[700...]) + [0x77, 0x77, 0x77])
-        guard case .clipboard(let clipboard)? = try stream.next() else { Issue.record("expected clipboard"); return }
+        let clipboard = try #require(try stream.next()?.clipboard)
         #expect(HPClipboard.choose(from: clipboard.items) == .png(png))
         #expect(stream.pendingCount == 0)
         #expect(try stream.next() == nil)
@@ -525,14 +525,14 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
         #expect(consumed == vector.count)
         #expect(update.rectangles.count == 3)
         #expect(update.rectangles[0] == .skipped(encoding: 1011, length: 2))
-        guard case .layout(let layout) = update.rectangles[1] else { Issue.record("expected layout"); return }
+        let layout = try #require(update.rectangles[1].layout)
         #expect(layout.scaledWidth == 1280 && layout.scaledHeight == 720)
         #expect(layout.backingWidth == 2560 && layout.backingHeight == 1440)
         #expect(layout.displays.count == 1)
         #expect(layout.displays[0].pixel.bottom == 1440)
         #expect(layout.displays[0].pixel.right == 2560)
         #expect(layout.displays[0].pixel.top == 0 && layout.displays[0].pixel.left == 0)
-        guard case .cursor(let cursor) = update.rectangles[2] else { Issue.record("expected cursor"); return }
+        let cursor = try #require(update.rectangles[2].cursor)
         #expect(cursor == HPCursorRectangle(hotspotX: 4, hotspotY: 5, width: 16, height: 16, cacheId: 9, compressed: []))
     }
 
@@ -610,12 +610,11 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
         let tick: [UInt8] = [0x14, 0, 0, 4, 0, 1, 0, 12]
         stream.append(status + tick + vector.prefix(10))
         #expect(try stream.next() == .miscStatus(HPMiscStatus(length: 4, version: 1, command: 2)))
-        let second = try #require(try stream.next())
-        guard case .miscStatus(let tickStatus) = second else { Issue.record("expected status"); return }
+        let tickStatus = try #require(try stream.next()?.miscStatus)
         #expect(tickStatus.isTick)
         #expect(try stream.next() == nil)
         stream.append(Array(vector[10...]))
-        guard case .framebufferUpdate(let update)? = try stream.next() else { Issue.record("expected update"); return }
+        let update = try #require(try stream.next()?.framebufferUpdate)
         #expect(update.rectangles.count == 3)
         #expect(try stream.next() == nil)
         stream.append([0x77])
@@ -660,7 +659,7 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
         var cache = HPCursorCache()
         let compressed = try store(width: 1, height: 1, pixels: [1, 2, 3, 0], alpha: [255])
         let storeRect = HPCursorRectangle(hotspotX: 0, hotspotY: 0, width: 1, height: 1, cacheId: 1000, compressed: compressed)
-        guard case .shape(let stored) = try cache.apply(storeRect) else { Issue.record("expected shape"); return }
+        let stored = try #require(try cache.apply(storeRect).shape)
         #expect(stored.bgra == [1, 2, 3, 255])
         let select = HPCursorRectangle(hotspotX: 4, hotspotY: 5, width: 16, height: 16, cacheId: 1000, compressed: [])
         #expect(try cache.apply(select) == .shape(stored))
@@ -682,5 +681,41 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
         for id in 1...6 { #expect(cache.image(for: UInt32(id)) == nil) }
         #expect(cache.image(for: 7) != nil)
         #expect(cache.image(for: 69) != nil)
+    }
+}
+
+private extension HPHostMessage {
+    var clipboard: HPClipboardMessage? {
+        if case .clipboard(let message) = self { return message }
+        return nil
+    }
+
+    var miscStatus: HPMiscStatus? {
+        if case .miscStatus(let status) = self { return status }
+        return nil
+    }
+
+    var framebufferUpdate: HPFramebufferUpdate? {
+        if case .framebufferUpdate(let update) = self { return update }
+        return nil
+    }
+}
+
+private extension HPCursorUpdate {
+    var shape: HPCursorImage? {
+        if case .shape(let image) = self { return image }
+        return nil
+    }
+}
+
+private extension HPRectangle {
+    var layout: HPDisplayLayout? {
+        if case .layout(let layout) = self { return layout }
+        return nil
+    }
+
+    var cursor: HPCursorRectangle? {
+        if case .cursor(let cursor) = self { return cursor }
+        return nil
     }
 }
