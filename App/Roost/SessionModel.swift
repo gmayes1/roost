@@ -211,6 +211,12 @@ final class SessionModel: Identifiable {
         return stickyModifiers
     }
 
+    /// Whether a modifier is held for the next key, as a bindable projection for toggles.
+    subscript(sticky keysym: UInt32) -> Bool {
+        get { stickyModifiers.contains(keysym) }
+        set { if newValue != stickyModifiers.contains(keysym) { toggleSticky(keysym) } }
+    }
+
     func toggleSticky(_ keysym: UInt32) {
         if stickyModifiers.contains(keysym) { stickyModifiers.removeAll { $0 == keysym } } else { stickyModifiers.append(keysym) }
     }

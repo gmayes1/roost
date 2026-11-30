@@ -127,13 +127,7 @@ struct SessionView: View {
         let layout = DisplayLayout(container: size, remote: model.remoteSize, zoom: zoom, offset: offset, fill: fill)
         return ZStack {
             Color.black
-            if let display = model.display, model.hasFrame {
-                PictureInPictureLayer(pip: model.pictureInPicture)
-                MetalSurface(display: display, placement: placement(layout), revision: model.revision)
-                if model.cursor == nil {
-                    fallbackCursor(layout)
-                }
-            }
+            RemoteScreen(model: model, layout: layout)
             if model.phase == .connecting || model.phase == .reconnecting {
                 ProgressView(model.phase == .reconnecting ? "Reconnecting…" : model.stage)
                     .padding()
@@ -353,29 +347,29 @@ struct SessionView: View {
                 }
             }
             Menu("Clipboard", systemImage: "doc.on.clipboard") {
-            PasteButton(payloadType: String.self) { strings in
-                guard let text = strings.first else { return }
-                model.sendClipboard(text)
-                model.tap(0x76, modifiers: [Keysym.command])
-            }
-            Button("Copy Mac Clipboard", systemImage: "doc.on.doc") {
-                UIPasteboard.general.string = model.remoteClipboard
-            }
-            .disabled(model.remoteClipboard == nil)
+                PasteButton(payloadType: String.self) { strings in
+                    guard let text = strings.first else { return }
+                    model.sendClipboard(text)
+                    model.tap(0x76, modifiers: [Keysym.command])
+                }
+                Button("Copy Mac Clipboard", systemImage: "doc.on.doc") {
+                    UIPasteboard.general.string = model.remoteClipboard
+                }
+                .disabled(model.remoteClipboard == nil)
             }
             Menu("Mac Shortcuts", systemImage: "command") {
-            Button("Spotlight", systemImage: "magnifyingglass") {
-                model.tap(0x20, modifiers: [Keysym.command])
-            }
-            Button("Mission Control", systemImage: "rectangle.3.group") {
-                model.tap(Keysym.up, modifiers: [Keysym.control])
-            }
-            Button("App Switcher", systemImage: "square.stack") {
-                model.tap(Keysym.tab, modifiers: [Keysym.command])
-            }
-            Button("Force Quit…", systemImage: "xmark.octagon") {
-                model.tap(Keysym.escape, modifiers: [Keysym.command, Keysym.option])
-            }
+                Button("Spotlight", systemImage: "magnifyingglass") {
+                    model.tap(0x20, modifiers: [Keysym.command])
+                }
+                Button("Mission Control", systemImage: "rectangle.3.group") {
+                    model.tap(Keysym.up, modifiers: [Keysym.control])
+                }
+                Button("App Switcher", systemImage: "square.stack") {
+                    model.tap(Keysym.tab, modifiers: [Keysym.command])
+                }
+                Button("Force Quit…", systemImage: "xmark.octagon") {
+                    model.tap(Keysym.escape, modifiers: [Keysym.command, Keysym.option])
+                }
             }
         }
 
@@ -412,10 +406,7 @@ struct SessionView: View {
     }
 
     private func modifierToggleItem(_ title: String, _ symbol: String, _ keysym: UInt32) -> some View {
-        Toggle(isOn: Binding(
-            get: { model.stickyModifiers.contains(keysym) },
-            set: { _ in model.toggleSticky(keysym) }
-        )) {
+        Toggle(isOn: $model[sticky: keysym]) {
             Label(title, systemImage: symbol)
         }
     }
@@ -423,33 +414,6 @@ struct SessionView: View {
     private func close() {
         hardware.stop()
         model.close()
-    }
-
-    // MARK: Cursor
-
-    private func placement(_ layout: DisplayLayout) -> RemoteDisplay.Placement {
-        let screen = CGRect(origin: layout.origin, size: layout.displaySize)
-        var cursorRect: CGRect?
-        if let cursor = model.cursor {
-            let scale = max(layout.scale, 0.5)
-            let tip = layout.viewPoint(for: model.pointer)
-            cursorRect = CGRect(
-                x: tip.x - cursor.hotspot.x * scale,
-                y: tip.y - cursor.hotspot.y * scale,
-                width: CGFloat(cursor.width) * scale,
-                height: CGFloat(cursor.height) * scale
-            )
-        }
-        return RemoteDisplay.Placement(screen: screen, cursor: cursorRect, nearest: zoom > 1.5)
-    }
-
-    private func fallbackCursor(_ layout: DisplayLayout) -> some View {
-        Circle()
-            .strokeBorder(.white, lineWidth: 1.5)
-            .background(Circle().fill(.black.opacity(0.4)))
-            .frame(width: 12, height: 12)
-            .position(layout.viewPoint(for: model.pointer))
-            .allowsHitTesting(false)
     }
 
     // MARK: Gestures
@@ -558,48 +522,19 @@ struct SessionView: View {
             guard !hardware.keyboardLive else { return }
             model.tap(Keysym.backspace, modifiers: model.takeStickyModifiers())
         } accessory: {
-            HStack(spacing: 6) {
-                keyButton("esc") { model.tap(Keysym.escape, modifiers: model.takeStickyModifiers()) }
-                keyButton("tab") { model.tap(Keysym.tab, modifiers: model.takeStickyModifiers()) }
-                modifierToggle("⌘", Keysym.command)
-                modifierToggle("⌥", Keysym.option)
-                modifierToggle("⌃", Keysym.control)
-                modifierToggle("⇧", Keysym.shift)
-                Spacer(minLength: 0)
-                keyButton("←") { model.tap(Keysym.left, modifiers: model.takeStickyModifiers()) }
-                keyButton("→") { model.tap(Keysym.right, modifiers: model.takeStickyModifiers()) }
-            }
-            .buttonStyle(.glass)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .preferredColorScheme(.dark)
+            KeyboardAccessory(model: model)
         }
         .frame(width: 1, height: 1)
         .accessibilityHidden(true)
     }
 
     private func keyButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.body.monospaced())
-                .lineLimit(1)
-                .fixedSize()
-                .frame(maxWidth: .infinity, minHeight: 28)
-        }
+        KeyButton(title: title, action: action)
     }
 
     private func modifierToggle(_ title: String, _ keysym: UInt32) -> some View {
-        let on = model.stickyModifiers.contains(keysym)
-        return Button {
-            model.toggleSticky(keysym)
-        } label: {
-            Text(title).frame(maxWidth: .infinity, minHeight: 28)
-        }
-        .font(.body.weight(on ? .bold : .regular))
-        .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-        .accessibilityAddTraits(on ? .isSelected : [])
+        ModifierToggle(model: model, title: title, keysym: keysym)
     }
-
 
     private func handleHardwareKey(_ press: KeyPress) -> KeyPress.Result {
         guard !softKeyboard else { return .ignored }
@@ -683,6 +618,102 @@ struct DisplayLayout {
     }
 }
 
+/// The live Mac screen and its cursor. It reads the per-tile revision and the pointer itself, so a new tile or a
+/// pointer move redraws only this view, not the session's gestures and overlays.
+private struct RemoteScreen: View {
+    let model: SessionModel
+    let layout: DisplayLayout
+
+    var body: some View {
+        if let display = model.display, model.hasFrame {
+            PictureInPictureLayer(pip: model.pictureInPicture)
+            MetalSurface(display: display, placement: placement, revision: model.revision)
+            if model.cursor == nil {
+                Circle()
+                    .strokeBorder(.white, lineWidth: 1.5)
+                    .background(Circle().fill(.black.opacity(0.4)))
+                    .frame(width: 12, height: 12)
+                    .position(layout.viewPoint(for: model.pointer))
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private var placement: RemoteDisplay.Placement {
+        let screen = CGRect(origin: layout.origin, size: layout.displaySize)
+        var cursorRect: CGRect?
+        if let cursor = model.cursor {
+            let scale = max(layout.scale, 0.5)
+            let tip = layout.viewPoint(for: model.pointer)
+            cursorRect = CGRect(
+                x: tip.x - cursor.hotspot.x * scale,
+                y: tip.y - cursor.hotspot.y * scale,
+                width: CGFloat(cursor.width) * scale,
+                height: CGFloat(cursor.height) * scale
+            )
+        }
+        return RemoteDisplay.Placement(screen: screen, cursor: cursorRect, nearest: layout.zoom > 1.5)
+    }
+}
+
+/// A sticky modifier key. It reads the held modifiers itself, so it stays current inside the keyboard's
+/// accessory, which SwiftUI hosts outside the session view.
+private struct ModifierToggle: View {
+    let model: SessionModel
+    let title: String
+    let keysym: UInt32
+
+    var body: some View {
+        let on = model.stickyModifiers.contains(keysym)
+        Button {
+            model.toggleSticky(keysym)
+        } label: {
+            Text(title).frame(maxWidth: .infinity, minHeight: 28)
+        }
+        .font(.body.weight(on ? .bold : .regular))
+        .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+private struct KeyButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.body.monospaced())
+                .lineLimit(1)
+                .fixedSize()
+                .frame(maxWidth: .infinity, minHeight: 28)
+        }
+    }
+}
+
+/// The key row above the on-screen keyboard.
+private struct KeyboardAccessory: View {
+    let model: SessionModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            KeyButton(title: "esc") { model.tap(Keysym.escape, modifiers: model.takeStickyModifiers()) }
+            KeyButton(title: "tab") { model.tap(Keysym.tab, modifiers: model.takeStickyModifiers()) }
+            ModifierToggle(model: model, title: "⌘", keysym: Keysym.command)
+            ModifierToggle(model: model, title: "⌥", keysym: Keysym.option)
+            ModifierToggle(model: model, title: "⌃", keysym: Keysym.control)
+            ModifierToggle(model: model, title: "⇧", keysym: Keysym.shift)
+            Spacer(minLength: 0)
+            KeyButton(title: "←") { model.tap(Keysym.left, modifiers: model.takeStickyModifiers()) }
+            KeyButton(title: "→") { model.tap(Keysym.right, modifiers: model.takeStickyModifiers()) }
+        }
+        .buttonStyle(.glass)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .preferredColorScheme(.dark)
+    }
+}
+
 /// Says which kind of session is running, how fast it is drawing, and why High Performance wasn't used.
 private struct ConnectionBadge: View {
     let model: SessionModel
@@ -724,9 +755,9 @@ private struct PerformanceButton: View {
     let model: SessionModel
     let showInfo: () -> Void
 
-    private enum State { case active, trying, fellBack, off }
+    private enum Status { case active, trying, fellBack, off }
 
-    private var state: State {
+    private var state: Status {
         guard model.wantsHighPerformance else { return .off }
         if model.isHighPerformance { return model.phase == .connected ? .active : .trying }
         return .fellBack
