@@ -41,7 +41,11 @@ struct HostListView: View {
                             Button {
                                 Task { await add(mac) }
                             } label: {
-                                Label(mac.name, systemImage: "wifi")
+                                Label {
+                                    Text(mac.name)
+                                } icon: {
+                                    Image(systemName: "wifi").foregroundStyle(.tint)
+                                }
                             }
                         }
                     }
@@ -142,13 +146,9 @@ private struct HostRow: View {
     let host: SavedHost
 
     var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "macstudio")
-                .font(.title2)
-                .foregroundStyle(.tint)
-                .frame(width: 36)
+        Label {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(host.name).font(.headline)
                     if host.highPerformance {
                         Image(systemName: "bolt.fill")
@@ -156,15 +156,21 @@ private struct HostRow: View {
                             .foregroundStyle(.yellow)
                             .accessibilityLabel("High Performance")
                     }
+                    Spacer(minLength: 8)
+                    if let last = host.lastConnected {
+                        Text(last, format: .relative(presentation: .named))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                Text(host.address).font(.subheadline).foregroundStyle(.secondary)
+                Text(host.address)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
-            Spacer()
-            if let last = host.lastConnected {
-                Text(last, format: .relative(presentation: .named))
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
+        } icon: {
+            Image(systemName: "macstudio").foregroundStyle(.tint)
         }
         .contentShape(.rect)
     }
