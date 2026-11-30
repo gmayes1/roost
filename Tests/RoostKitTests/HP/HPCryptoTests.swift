@@ -266,4 +266,16 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         var back = [UInt8](repeating: 7, count: 16)
         #expect(HPCrypto.aes128CBCDecrypt(key: key, iv: &back, ciphertext: all) == data)
     }
+
+    @Test(arguments: [1, 15, 16, 17, 100, 1188, 1500, 4096])
+    func `Reused ECB keystream matches CommonCrypto CTR`(size: Int) {
+        let key = (0..<32).map { UInt8($0 &* 7 &+ 1) }
+        let cipher = HPSRTPCipher(cipherKey: key, authKey: [UInt8](repeating: 9, count: 20))
+        let data = (0..<size).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ 5) }
+        let carrying: [UInt8] = [1, 2, 3, 4, 5, 6, 7, 0xff] + [UInt8](repeating: 0xff, count: 7) + [0xfa]
+        for iv in [[UInt8](repeating: 0, count: 16), (0..<16).map { UInt8($0) }, carrying] {
+            let mine = data.withUnsafeBytes { cipher.ctr(iv: iv, data: $0) }
+            #expect(mine == HPCrypto.aes256CTRXor(key: key, iv: iv, data: data))
+        }
+    }
 }

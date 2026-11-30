@@ -462,12 +462,11 @@ public actor HPSession {
             if loss.tile == 0 { decoder.noteGap() }
             requestKeyframe(tiles: [loss.tile], reason: .incompleteUnit, now: now)
         }
-        for unit in batch.units {
-            for output in decoder.submit(unit) {
-                switch output {
-                case .frame(let frame): deliver(frame)
-                case .problem(let problem): decoderProblem(problem)
-                }
+        guard !batch.units.isEmpty else { return }
+        for output in decoder.submit(batch.units) {
+            switch output {
+            case .frame(let frame): deliver(frame)
+            case .problem(let problem): decoderProblem(problem)
             }
         }
     }

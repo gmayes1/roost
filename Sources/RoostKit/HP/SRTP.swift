@@ -1,4 +1,7 @@
+import CommonCrypto
+import CryptoKit
 import Foundation
+import Synchronization
 
 /// Errors from SRTP key setup.
 public enum HPSRTPError: Error, Sendable, Equatable {
@@ -13,6 +16,7 @@ public struct HPSRTPSessionKeys: Sendable, Equatable {
     public let authKey: [UInt8]
     /// 14-byte session salt.
     public let salt: [UInt8]
+    fileprivate let cipher: HPSRTPCipher
 
     /// Derives the SRTP (labels 0 to 2) or SRTCP (labels 3 to 5) key set.
     public init(masterBlob: [UInt8], rtcp: Bool) throws {
@@ -34,6 +38,11 @@ public struct HPSRTPSessionKeys: Sendable, Equatable {
         cipherKey = derive(label: base, length: 32)
         authKey = derive(label: base + 1, length: 20)
         salt = derive(label: base + 2, length: 14)
+        cipher = HPSRTPCipher(cipherKey: cipherKey, authKey: authKey)
+    }
+
+    public static func == (a: Self, b: Self) -> Bool {
+        a.cipherKey == b.cipherKey && a.authKey == b.authKey && a.salt == b.salt
     }
 
     fileprivate func iv(ssrc: UInt32, indexOffset: Int, index: UInt64, indexBytes: Int) -> [UInt8] {
@@ -41,6 +50,100 @@ public struct HPSRTPSessionKeys: Sendable, Equatable {
         for i in 0..<4 { iv[4 + i] ^= UInt8(truncatingIfNeeded: ssrc >> UInt32(24 - 8 * i)) }
         for i in 0..<indexBytes { iv[indexOffset + i] ^= UInt8(truncatingIfNeeded: index >> UInt64(8 * (indexBytes - 1 - i))) }
         return iv
+    }
+}
+
+/// The AES-256 key schedule and keyed HMAC-SHA1 of one session key set, built once and reused for every packet.
+/// AES-CTR runs as one ECB pass over the counter blocks followed by an XOR; the lock covers the shared cryptor
+/// and its scratch space, so copies of the keys on different threads stay safe.
+final class HPSRTPCipher: @unchecked Sendable {
+    private struct State {
+        let cryptor: CCCryptorRef
+        var counters: [UInt8] = []
+        var keystream: [UInt8] = []
+    }
+
+    private let state: Mutex<State>
+    private let mac: HMAC<Insecure.SHA1>
+
+    init(cipherKey: [UInt8], authKey: [UInt8]) {
+        precondition(cipherKey.count == 32)
+        var cryptor: CCCryptorRef?
+        let status = cipherKey.withUnsafeBytes {
+            CCCryptorCreate(
+                CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionECBMode),
+                $0.baseAddress, $0.count, nil, &cryptor)
+        }
+        precondition(status == kCCSuccess, "CCCryptorCreate failed: \(status)")
+        state = Mutex(State(cryptor: cryptor!))
+        mac = HMAC<Insecure.SHA1>(key: SymmetricKey(data: authKey))
+    }
+
+    deinit {
+        state.withLock { _ = CCCryptorRelease($0.cryptor) }
+    }
+
+    /// Truncated HMAC-SHA1 tag over `parts`, in order.
+    func tag(_ parts: UnsafeRawBufferPointer...) -> [UInt8] {
+        var mac = mac
+        for part in parts { mac.update(data: part) }
+        return Array(mac.finalize()).prefix(hpTagLength).map { $0 }
+    }
+
+    /// Checks a received tag in constant time.
+    func verify(_ parts: UnsafeRawBufferPointer..., against tag: UnsafeRawBufferPointer) -> Bool {
+        var mac = mac
+        for part in parts { mac.update(data: part) }
+        var diff: UInt8 = 0
+        mac.finalize().withUnsafeBytes { digest in
+            for i in 0..<hpTagLength { diff |= digest[i] ^ tag[i] }
+        }
+        return diff == 0
+    }
+
+    /// XORs `data` with the AES-256-CTR keystream that starts at the 16-byte counter block `iv`,
+    /// incrementing its low 64 bits as a big-endian integer, as CommonCrypto's CTR mode does.
+    func ctr(iv: [UInt8], data: UnsafeRawBufferPointer) -> [UInt8] {
+        guard !data.isEmpty else { return [] }
+        precondition(iv.count == 16)
+        let blocks = (data.count + 15) / 16
+        let length = blocks * 16
+        return state.withLock { state in
+            if state.counters.count < length {
+                state.counters = [UInt8](repeating: 0, count: length)
+                state.keystream = [UInt8](repeating: 0, count: length)
+            }
+            let high = iv.withUnsafeBytes { UInt64(bigEndian: $0.loadUnaligned(fromByteOffset: 0, as: UInt64.self)) }
+            var low = iv.withUnsafeBytes { UInt64(bigEndian: $0.loadUnaligned(fromByteOffset: 8, as: UInt64.self)) }
+            state.counters.withUnsafeMutableBytes { counters in
+                for block in 0..<blocks {
+                    counters.storeBytes(of: high.bigEndian, toByteOffset: block * 16, as: UInt64.self)
+                    counters.storeBytes(of: low.bigEndian, toByteOffset: block * 16 + 8, as: UInt64.self)
+                    low &+= 1
+                }
+            }
+            let cryptor = state.cryptor
+            var moved = 0
+            let status = state.counters.withUnsafeBytes { input in
+                state.keystream.withUnsafeMutableBytes { output in
+                    CCCryptorUpdate(cryptor, input.baseAddress, length, output.baseAddress, output.count, &moved)
+                }
+            }
+            precondition(status == kCCSuccess && moved == length, "CCCryptorUpdate failed: \(status)")
+            return state.keystream.withUnsafeBytes { keystream in
+                [UInt8](unsafeUninitializedCapacity: data.count) { out, count in
+                    let words = data.count / 8
+                    let target = UnsafeMutableRawBufferPointer(out)
+                    for w in 0..<words {
+                        let a = data.loadUnaligned(fromByteOffset: w * 8, as: UInt64.self)
+                        let b = keystream.loadUnaligned(fromByteOffset: w * 8, as: UInt64.self)
+                        target.storeBytes(of: a ^ b, toByteOffset: w * 8, as: UInt64.self)
+                    }
+                    for i in (words * 8)..<data.count { out[i] = data[i] ^ keystream[i] }
+                    count = data.count
+                }
+            }
+        }
     }
 }
 
@@ -79,13 +182,8 @@ private func hpRTPHeaderLength(_ packet: [UInt8]) -> Int? {
     return length <= packet.count ? length : nil
 }
 
-private func hpSRTPTag(keys: HPSRTPSessionKeys, header: [UInt8], payload: [UInt8], rollover: UInt32) -> [UInt8] {
-    Array(HPCrypto.hmacSHA1(key: keys.authKey, parts: [header, payload, hpBigEndian(rollover)]).prefix(hpTagLength))
-}
-
-private func hpSRTPCrypt(keys: HPSRTPSessionKeys, ssrc: UInt32, index: UInt64, payload: [UInt8]) -> [UInt8] {
-    let iv = keys.iv(ssrc: ssrc, indexOffset: 8, index: index, indexBytes: 6)
-    return HPCrypto.aes256CTRXor(key: keys.cipherKey, iv: iv, data: payload)
+private func hpSRTPCrypt(keys: HPSRTPSessionKeys, ssrc: UInt32, index: UInt64, payload: UnsafeRawBufferPointer) -> [UInt8] {
+    keys.cipher.ctr(iv: keys.iv(ssrc: ssrc, indexOffset: 8, index: index, indexBytes: 6), data: payload)
 }
 
 /// Protects outgoing RTP packets with AES_256_CM_HMAC_SHA1_80.
@@ -125,8 +223,11 @@ public struct HPSRTPSender: Sendable {
         header += hpBigEndian(timestamp)
         header += hpBigEndian(ssrc)
         let index = UInt64(rollover) << 16 | UInt64(sequence)
-        let encrypted = hpSRTPCrypt(keys: keys, ssrc: ssrc, index: index, payload: payload)
-        let tag = hpSRTPTag(keys: keys, header: header, payload: encrypted, rollover: rollover)
+        let encrypted = payload.withUnsafeBytes { hpSRTPCrypt(keys: keys, ssrc: ssrc, index: index, payload: $0) }
+        let roc = hpBigEndian(rollover)
+        let tag = header.withUnsafeBytes { h in
+            encrypted.withUnsafeBytes { e in roc.withUnsafeBytes { keys.cipher.tag(h, e, $0) } }
+        }
         if sequence == .max { rollover &+= 1 }
         sequence &+= 1
         timestamp &+= timestampIncrement
@@ -157,12 +258,9 @@ public struct HPSRTPReceiver: Sendable {
     /// Returns the decrypted packet, or nil when the packet is malformed or fails authentication.
     public mutating func unprotect(_ packet: [UInt8]) -> HPRTPPacket? {
         guard let headerLength = hpRTPHeaderLength(packet), packet.count >= headerLength + hpTagLength else { return nil }
-        let header = Array(packet[..<headerLength])
-        let encrypted = Array(packet[headerLength..<(packet.count - hpTagLength)])
-        let tag = Array(packet.suffix(hpTagLength))
-        let sequence = UInt16(header[2]) << 8 | UInt16(header[3])
-        let ssrc = header[8...11].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
-        let timestamp = header[4...7].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        let sequence = UInt16(packet[2]) << 8 | UInt16(packet[3])
+        let timestamp = packet[4...7].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        let ssrc = packet[8...11].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
 
         let state = streams[ssrc]
         var guess = state?.rollover ?? 0
@@ -173,24 +271,35 @@ public struct HPSRTPReceiver: Sendable {
                 guess -= 1
             }
         }
-        var candidates = [guess]
-        if guess < .max { candidates.append(guess + 1) }
-        if guess > 0 { candidates.append(guess - 1) }
-
-        for rollover in candidates {
-            let expected = hpSRTPTag(keys: keys, header: header, payload: encrypted, rollover: rollover)
-            guard HPCrypto.constantTimeEqual(expected, tag) else { continue }
+        let keys = keys
+        return packet.withUnsafeBytes { bytes -> HPRTPPacket? in
+            let bodyEnd = bytes.count - hpTagLength
+            let authenticated = UnsafeRawBufferPointer(rebasing: bytes[..<bodyEnd])
+            let encrypted = UnsafeRawBufferPointer(rebasing: bytes[headerLength..<bodyEnd])
+            let tag = UnsafeRawBufferPointer(rebasing: bytes[bodyEnd...])
+            func authenticates(_ rollover: UInt32) -> Bool {
+                withUnsafeBytes(of: rollover.bigEndian) { keys.cipher.verify(authenticated, $0, against: tag) }
+            }
+            let rollover: UInt32
+            if authenticates(guess) {
+                rollover = guess
+            } else if guess < .max, authenticates(guess + 1) {
+                rollover = guess + 1
+            } else if guess > 0, authenticates(guess - 1) {
+                rollover = guess - 1
+            } else {
+                return nil
+            }
             let index = UInt64(rollover) << 16 | UInt64(sequence)
             let current = state.map { UInt64($0.rollover) << 16 | UInt64($0.highest) }
             if current == nil || index > current! {
                 streams[ssrc] = Stream(rollover: rollover, highest: sequence)
             }
             return HPRTPPacket(
-                marker: header[1] & 0x80 != 0, payloadType: header[1] & 0x7f, sequence: sequence,
-                timestamp: timestamp, ssrc: ssrc, rollover: rollover, header: header,
+                marker: packet[1] & 0x80 != 0, payloadType: packet[1] & 0x7f, sequence: sequence,
+                timestamp: timestamp, ssrc: ssrc, rollover: rollover, header: Array(packet[..<headerLength]),
                 payload: hpSRTPCrypt(keys: keys, ssrc: ssrc, index: index, payload: encrypted))
         }
-        return nil
     }
 }
 
@@ -211,10 +320,10 @@ public struct HPSRTCPSender: Sendable {
         precondition(rtcp.count >= 8, "RTCP packet shorter than its header")
         let ssrc = rtcp[4...7].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
         let iv = keys.iv(ssrc: ssrc, indexOffset: 10, index: UInt64(index), indexBytes: 4)
-        let encrypted = HPCrypto.aes256CTRXor(key: keys.cipherKey, iv: iv, data: Array(rtcp[8...]))
+        let encrypted = rtcp.withUnsafeBytes { keys.cipher.ctr(iv: iv, data: UnsafeRawBufferPointer(rebasing: $0[8...])) }
         let signed = Array(rtcp[..<8]) + encrypted + hpBigEndian(0x8000_0000 | index)
         index = (index + 1) & 0x7fff_ffff
-        return signed + HPCrypto.hmacSHA1(key: keys.authKey, data: signed).prefix(hpTagLength)
+        return signed + signed.withUnsafeBytes { keys.cipher.tag($0) }
     }
 }
 
@@ -230,17 +339,19 @@ public struct HPSRTCPReceiver: Sendable {
     /// Returns the plaintext RTCP, or nil when the packet is malformed or fails authentication.
     public func unprotect(_ packet: [UInt8]) -> [UInt8]? {
         guard packet.count >= 8 + 4 + hpTagLength else { return nil }
-        let signed = Array(packet[..<(packet.count - hpTagLength)])
-        let tag = Array(packet.suffix(hpTagLength))
-        guard HPCrypto.constantTimeEqual(Array(HPCrypto.hmacSHA1(key: keys.authKey, data: signed).prefix(hpTagLength)), tag) else {
-            return nil
+        let authentic = packet.withUnsafeBytes { bytes in
+            keys.cipher.verify(
+                UnsafeRawBufferPointer(rebasing: bytes[..<(bytes.count - hpTagLength)]),
+                against: UnsafeRawBufferPointer(rebasing: bytes[(bytes.count - hpTagLength)...]))
         }
+        guard authentic else { return nil }
+        let signed = Array(packet[..<(packet.count - hpTagLength)])
         let trailer = signed.suffix(4).reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
         let body = Array(signed[8..<(signed.count - 4)])
         guard trailer & 0x8000_0000 != 0 else { return Array(signed[..<8]) + body }
         let ssrc = signed[4...7].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
         let iv = keys.iv(ssrc: ssrc, indexOffset: 10, index: UInt64(trailer & 0x7fff_ffff), indexBytes: 4)
-        return Array(signed[..<8]) + HPCrypto.aes256CTRXor(key: keys.cipherKey, iv: iv, data: body)
+        return Array(signed[..<8]) + body.withUnsafeBytes { keys.cipher.ctr(iv: iv, data: $0) }
     }
 }
 

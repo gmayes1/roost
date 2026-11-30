@@ -50,8 +50,9 @@ public enum HPTileStacking {
     }
 }
 
-/// One VideoToolbox session shared by all tiles, fed length-prefixed VCL NAL units. Decoding is synchronous,
-/// so each `submit` returns the pictures and problems it produced, in order, on the caller's isolation.
+/// One VideoToolbox session shared by all tiles, fed length-prefixed VCL NAL units. Frames decode asynchronously
+/// in real-time mode; each `submit` waits once for everything it queued, so it still returns the pictures and
+/// problems it produced, in order, on the caller's isolation.
 public final class HPVideoDecoder {
     /// Pixel format requested from VideoToolbox: 4:4:4 bi-planar full range ('444f').
     public static let pixelFormat = kCVPixelFormatType_444YpCbCr8BiPlanarFullRange
@@ -70,6 +71,15 @@ public final class HPVideoDecoder {
         var flags: VTDecodeInfoFlags = []
         var image: CVImageBuffer?
     }
+
+    private struct Pending {
+        let tile: Int
+        let restarts: Bool
+        let submitStatus: OSStatus
+        let result: Result
+    }
+
+    private var pending: [Pending] = []
 
     public init() {}
 
@@ -93,16 +103,32 @@ public final class HPVideoDecoder {
     /// Decodes the NAL units of one access unit in order.
     @discardableResult
     public func submit(_ unit: HPAccessUnit) -> [HPDecoderOutput] {
-        submit(nals: unit.nals, tile: unit.tile)
+        submit([unit])
+    }
+
+    /// Decodes several access units, letting the hardware work on all of them before waiting once.
+    @discardableResult
+    public func submit(_ units: [HPAccessUnit]) -> [HPDecoderOutput] {
+        outputs.removeAll(keepingCapacity: true)
+        for unit in units { enqueue(nals: unit.nals, tile: unit.tile) }
+        finishPending()
+        return outputs
     }
 
     /// Decodes NAL units for a tile: parameter sets update the cache, each VCL NAL is its own sample.
     @discardableResult
     public func submit(nals: [HPNALUnit], tile: Int) -> [HPDecoderOutput] {
         outputs.removeAll(keepingCapacity: true)
+        enqueue(nals: nals, tile: tile)
+        finishPending()
+        return outputs
+    }
+
+    private func enqueue(nals: [HPNALUnit], tile: Int) {
         for nal in nals {
             switch nal.type {
             case 32 ... 34:
+                finishPending()
                 let update = parameterSets.ingest(nal.bytes)
                 if update.spsChanged { invalidateSession() }
                 if update.changed { formatStale = true }
@@ -112,10 +138,46 @@ public final class HPVideoDecoder {
                 break
             }
         }
-        return outputs
+    }
+
+    /// Waits for every queued frame and turns the results into outputs in submission order. After a failure the
+    /// frames queued behind it are dropped until one that restarts decoding (an IRAP on tile 0), matching what a
+    /// synchronous decoder would have accepted.
+    private func finishPending() {
+        guard !pending.isEmpty else { return }
+        if let session { VTDecompressionSessionWaitForAsynchronousFrames(session) }
+        var failed = false
+        for item in pending {
+            if failed {
+                guard item.restarts else { continue }
+                failed = false
+                isWaitingForIRAP = false
+            }
+            let status = item.submitStatus != noErr ? item.submitStatus : item.result.status
+            if status != noErr {
+                failed = true
+                isWaitingForIRAP = true
+                outputs.append(.problem(.decodeFailed(tile: item.tile, status: status)))
+                continue
+            }
+            guard let image = item.result.image, !item.result.flags.contains(.frameDropped) else {
+                outputs.append(.problem(.missingReferences(tile: item.tile)))
+                continue
+            }
+            let height = CVPixelBufferGetHeight(image)
+            outputs.append(.frame(HPDecodedFrame(tile: item.tile, pixelBuffer: CVReadOnlyPixelBuffer(unsafeBuffer: image), height: height)))
+        }
+        pending.removeAll(keepingCapacity: true)
+    }
+
+    /// Reports a problem found before decoding, after the results of everything queued ahead of it.
+    private func report(_ problem: HPDecoderProblem) {
+        finishPending()
+        outputs.append(.problem(problem))
     }
 
     private func invalidateSession() {
+        finishPending()
         if let session { VTDecompressionSessionInvalidate(session) }
         session = nil
         format = nil
@@ -127,48 +189,46 @@ public final class HPVideoDecoder {
             guard tile == 0, nal.isIRAP else { return }
         }
         guard parameterSets.isComplete else {
-            outputs.append(.problem(.missingParameterSets(tile: tile)))
+            report(.missingParameterSets(tile: tile))
             return
         }
         guard prepareSession() else { return }
         if isWaitingForIRAP { isWaitingForIRAP = false }
         guard let session, let format else { return }
 
-        var data = [UInt8](repeating: 0, count: 4)
-        let n = UInt32(nal.bytes.count)
-        data[0] = UInt8(truncatingIfNeeded: n >> 24)
-        data[1] = UInt8(truncatingIfNeeded: n >> 16)
-        data[2] = UInt8(truncatingIfNeeded: n >> 8)
-        data[3] = UInt8(truncatingIfNeeded: n)
-        data.append(contentsOf: nal.bytes)
-
+        let restarts = tile == 0 && nal.isIRAP
+        let length = 4 + nal.bytes.count
         var block: CMBlockBuffer?
         var status = CMBlockBufferCreateWithMemoryBlock(
-            allocator: nil, memoryBlock: nil, blockLength: data.count, blockAllocator: nil,
-            customBlockSource: nil, offsetToData: 0, dataLength: data.count, flags: 0, blockBufferOut: &block)
+            allocator: nil, memoryBlock: nil, blockLength: length, blockAllocator: nil,
+            customBlockSource: nil, offsetToData: 0, dataLength: length,
+            flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
         guard status == noErr, let block else {
-            outputs.append(.problem(.decodeFailed(tile: tile, status: status)))
+            report(.decodeFailed(tile: tile, status: status))
             return
         }
-        status = data.withUnsafeBytes {
-            CMBlockBufferReplaceDataBytes(
-                with: $0.baseAddress!, blockBuffer: block, offsetIntoDestination: 0, dataLength: data.count)
+        var prefix = UInt32(nal.bytes.count).bigEndian
+        status = CMBlockBufferReplaceDataBytes(with: &prefix, blockBuffer: block, offsetIntoDestination: 0, dataLength: 4)
+        if status == noErr {
+            status = nal.bytes.withUnsafeBytes {
+                CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block, offsetIntoDestination: 4, dataLength: $0.count)
+            }
         }
         guard status == noErr else {
-            outputs.append(.problem(.decodeFailed(tile: tile, status: status)))
+            report(.decodeFailed(tile: tile, status: status))
             return
         }
         counter += 1
         var timing = CMSampleTimingInfo(
             duration: .invalid, presentationTimeStamp: CMTime(value: counter, timescale: 90000), decodeTimeStamp: .invalid)
-        var size = data.count
+        var size = length
         var sample: CMSampleBuffer?
         status = CMSampleBufferCreateReady(
             allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: 1,
             sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleSizeEntryCount: 1,
             sampleSizeArray: &size, sampleBufferOut: &sample)
         guard status == noErr, let sample else {
-            outputs.append(.problem(.decodeFailed(tile: tile, status: status)))
+            report(.decodeFailed(tile: tile, status: status))
             return
         }
 
@@ -176,24 +236,14 @@ public final class HPVideoDecoder {
         var infoFlags: VTDecodeInfoFlags = []
         roostSignposter.emitEvent("Submit HEVC", "tile \(tile)")
         status = VTDecompressionSessionDecodeFrame(
-            session, sampleBuffer: sample, flags: [], infoFlagsOut: &infoFlags
+            session, sampleBuffer: sample, flags: [._EnableAsynchronousDecompression, ._1xRealTimePlayback],
+            infoFlagsOut: &infoFlags
         ) { s, f, image, _, _ in
             result.status = s
             result.flags = f
             result.image = image
         }
-        VTDecompressionSessionWaitForAsynchronousFrames(session)
-        if status != noErr || result.status != noErr {
-            isWaitingForIRAP = true
-            outputs.append(.problem(.decodeFailed(tile: tile, status: status != noErr ? status : result.status)))
-            return
-        }
-        guard let image = result.image, !result.flags.contains(.frameDropped) else {
-            outputs.append(.problem(.missingReferences(tile: tile)))
-            return
-        }
-        let height = CVPixelBufferGetHeight(image)
-        outputs.append(.frame(HPDecodedFrame(tile: tile, pixelBuffer: CVReadOnlyPixelBuffer(unsafeBuffer: image), height: height)))
+        pending.append(Pending(tile: tile, restarts: restarts, submitStatus: status, result: result))
     }
 
     private func prepareSession() -> Bool {
@@ -219,9 +269,10 @@ public final class HPVideoDecoder {
                 imageBufferAttributes: attributes as CFDictionary, outputCallback: nil,
                 decompressionSessionOut: &created)
             guard status == noErr, let created else {
-                outputs.append(.problem(.sessionCreationFailed(status: status)))
+                report(.sessionCreationFailed(status: status))
                 return false
             }
+            VTSessionSetProperty(created, key: kVTDecompressionPropertyKey_RealTime, value: kCFBooleanTrue)
             session = created
         }
         return true
@@ -249,7 +300,7 @@ public final class HPVideoDecoder {
                 formatDescriptionOut: &description)
         }
         guard status == noErr, let description else {
-            outputs.append(.problem(.formatDescriptionFailed(status: status)))
+            report(.formatDescriptionFailed(status: status))
             return nil
         }
         return description
