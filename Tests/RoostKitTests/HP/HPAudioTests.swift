@@ -19,4 +19,15 @@ import Testing
         #expect(frames > 0 && frames <= 4 * 480, "\(frames)")
         #expect(peak == 0)
     }
+
+    @MainActor
+    @Test func playerStartsAfterPrimingAndStops() throws {
+        let player = try HPAudioPlayer()
+        for _ in 0..<3 { player.enqueue([0, 0, 0, 0]) }
+        #expect(!player.isPlaying)
+        for _ in 0..<5 { player.enqueue([0, 0, 0, 0]) }
+        #expect(player.isPlaying)
+        player.stop()
+        #expect(!player.isPlaying)
+    }
 }

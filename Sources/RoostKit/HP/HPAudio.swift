@@ -65,14 +65,14 @@ public final class HPAudioPlayer {
     private let node = AVAudioPlayerNode()
     private let decoder: HPAudioDecoder
     private var queued = 0
-    private var started = false
+    public private(set) var isPlaying = false
     private let primeBuffers = 4
     private let maxQueued = 10
 
     public init() throws {
         decoder = try HPAudioDecoder()
         engine.attach(node)
-        engine.connect(node, to: engine.mainMixerNode, format: decoder.outputFormat)
+        try engine.connectNode(node, to: engine.mainMixerNode, format: decoder.outputFormat)
     }
 
     /// Queues one RTP payload; drops it when the queue is already full to keep latency bounded.
@@ -82,13 +82,13 @@ public final class HPAudioPlayer {
         node.scheduleBuffer(buffer) { [weak self] in
             Task { @MainActor in self?.queued -= 1 }
         }
-        if !started, queued >= primeBuffers {
+        if !isPlaying, queued >= primeBuffers {
             do {
                 try engine.start()
-                node.play()
-                started = true
+                try node.playAudio()
+                isPlaying = true
             } catch {
-                started = false
+                isPlaying = false
             }
         }
     }
@@ -96,7 +96,7 @@ public final class HPAudioPlayer {
     public func stop() {
         node.stop()
         engine.stop()
-        started = false
+        isPlaying = false
         queued = 0
     }
 }
