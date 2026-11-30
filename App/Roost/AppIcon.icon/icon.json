@@ -3,8 +3,8 @@
     {
       "value": {
         "linear-gradient": [
-          "srgb:0.12157,0.08627,0.30588,1.00000",
-          "srgb:0.02353,0.03137,0.10196,1.00000"
+          "srgb:0.04314,0.04706,0.18824,1.00000",
+          "srgb:0.00784,0.01176,0.03922,1.00000"
         ]
       }
     },
@@ -18,81 +18,35 @@
   "groups": [
     {
       "layers": [
-        {
-          "glass": true,
-          "image-name": "Bird.svg",
-          "name": "Bird"
-        }
+        { "glass": true, "image-name": "RingFront.svg", "name": "RingFront" }
       ],
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.5
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.2
-      }
+      "shadow": { "kind": "layer-color", "opacity": 0.6 },
+      "translucency": { "enabled": true, "value": 0.25 }
     },
     {
       "layers": [
-        {
-          "glass": false,
-          "image-name": "Pointer.svg",
-          "name": "Pointer"
-        }
+        { "glass": true, "image-name": "Bird.svg", "name": "Bird" }
       ],
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.6
-      },
-      "translucency": {
-        "enabled": false,
-        "value": 0
-      }
+      "shadow": { "kind": "neutral", "opacity": 0.5 },
+      "translucency": { "enabled": true, "value": 0.15 }
     },
     {
       "layers": [
-        {
-          "glass": true,
-          "image-name": "Rim.svg",
-          "name": "Rim"
-        }
+        { "glass": false, "image-name": "Stream.svg", "name": "Stream" },
+        { "glass": false, "image-name": "Beam.svg", "name": "Beam" },
+        { "glass": false, "image-name": "RingBack.svg", "name": "RingBack" }
       ],
-      "shadow": {
-        "kind": "layer-color",
-        "opacity": 0.6
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.35
-      }
+      "shadow": { "kind": "layer-color", "opacity": 0.5 },
+      "translucency": { "enabled": false, "value": 0 }
     },
     {
       "layers": [
-        {
-          "glass": false,
-          "image-name": "Through.svg",
-          "name": "Through"
-        },
-        {
-          "glass": false,
-          "image-name": "Spill.svg",
-          "name": "Spill"
-        },
-        {
-          "glass": false,
-          "image-name": "Glow.svg",
-          "name": "Glow"
-        }
+        { "glass": false, "image-name": "Reflection.svg", "name": "Reflection" },
+        { "glass": false, "image-name": "Glow.svg", "name": "Glow" },
+        { "glass": false, "image-name": "Grid.svg", "name": "Grid" }
       ],
-      "shadow": {
-        "kind": "layer-color",
-        "opacity": 0.5
-      },
-      "translucency": {
-        "enabled": false,
-        "value": 0
-      }
+      "shadow": { "kind": "none", "opacity": 0 },
+      "translucency": { "enabled": false, "value": 0 }
     }
   ],
   "supported-platforms": {
