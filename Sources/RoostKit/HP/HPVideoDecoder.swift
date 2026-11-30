@@ -4,9 +4,9 @@ import Foundation
 import VideoToolbox
 
 /// A decoded tile picture and its decoded height, which is the tile slot height.
-public struct HPDecodedFrame: @unchecked Sendable {
+public struct HPDecodedFrame: Sendable {
     public let tile: Int
-    public let pixelBuffer: CVPixelBuffer
+    public let pixelBuffer: CVReadOnlyPixelBuffer
     public let height: Int
 }
 
@@ -192,7 +192,8 @@ public final class HPVideoDecoder {
             outputs.append(.problem(.missingReferences(tile: tile)))
             return
         }
-        outputs.append(.frame(HPDecodedFrame(tile: tile, pixelBuffer: image, height: CVPixelBufferGetHeight(image))))
+        let height = CVPixelBufferGetHeight(image)
+        outputs.append(.frame(HPDecodedFrame(tile: tile, pixelBuffer: CVReadOnlyPixelBuffer(unsafeBuffer: image), height: height)))
     }
 
     private func prepareSession() -> Bool {

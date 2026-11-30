@@ -521,8 +521,10 @@ final class SessionModel: Identifiable {
             remoteSize = CGSize(width: width, height: height)
         case .tile(let frame, let row, let canvasWidth, let canvasHeight):
             if row == 0 { frameCount += 1 }
-            pictureInPicture.tile(frame.pixelBuffer, row: row, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
-            display?.drawTile(frame.pixelBuffer, row: row, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
+            frame.pixelBuffer.withUnsafeBuffer { pixelBuffer in
+                pictureInPicture.tile(pixelBuffer, row: row, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
+                display?.drawTile(pixelBuffer, row: row, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
+            }
             hasFrame = true
             revision += 1
         case .cursor(let image):

@@ -4,7 +4,7 @@ import Foundation
 import os
 
 /// Something the High Performance session reports to its owner.
-public enum HPEvent: @unchecked Sendable {
+public enum HPEvent: Sendable {
     case connected(name: String, canvasWidth: Int, canvasHeight: Int)
     case canvas(width: Int, height: Int)
     case tile(HPDecodedFrame, row: Int, canvasWidth: Int, canvasHeight: Int)

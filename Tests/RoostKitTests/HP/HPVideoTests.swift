@@ -426,7 +426,9 @@ private final class FrameLog {
         for output in outputs {
             switch output {
             case .frame(let f):
-                frames.append((f.tile, CVPixelBufferGetPixelFormatType(f.pixelBuffer), CVPixelBufferGetWidth(f.pixelBuffer), CVPixelBufferGetHeight(f.pixelBuffer), f.height))
+                f.pixelBuffer.withUnsafeBuffer { buffer in
+                    frames.append((f.tile, CVPixelBufferGetPixelFormatType(buffer), CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer), f.height))
+                }
             case .problem(let p):
                 problems.append(p)
             }
