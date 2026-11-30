@@ -12,11 +12,13 @@ import VideoToolbox
 /// and scaled with a `VTPixelTransferSession`.
 @MainActor
 final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureInPictureControllerDelegate {
-    let layer = AVSampleBufferDisplayLayer()
+    let layer: AVSampleBufferDisplayLayer
+    private let synchronizer = AVSampleBufferRenderSynchronizer()
+    private let receiver: AVSampleBufferVideoRenderer.Receiver
     private(set) var isActive = false
     private var controller: AVPictureInPictureController?
     private var canvas: CVPixelBuffer?
-    private var pool: CVPixelBufferPool?
+    private var pool: CVMutablePixelBuffer.Pool?
     private var transfer: VTPixelTransferSession?
     private var scale: CGFloat = 1
     private var sourceSize = CGSize.zero
@@ -35,7 +37,11 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
     private static let maxWidth: CGFloat = 1280
 
     override init() {
+        let layer = AVSampleBufferDisplayLayer()
+        self.layer = layer
+        receiver = synchronizer.sampleBufferReceiver(adding: layer.sampleBufferRenderer)
         super.init()
+        synchronizer.setRate(1, time: .zero)
         layer.videoGravity = .resizeAspect
         VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &transfer)
     }
@@ -77,9 +83,11 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
         var buffer: CVPixelBuffer?
         CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, attributes as CFDictionary, &buffer)
         canvas = buffer
-        var newPool: CVPixelBufferPool?
-        CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &newPool)
-        pool = newPool
+        pool = try? CVMutablePixelBuffer.Pool(pixelBufferAttributes: CVPixelBufferCreationAttributes(
+            pixelFormatType: CVPixelFormatType(rawValue: kCVPixelFormatType_32BGRA),
+            size: CVImageSize(width: w, height: h),
+            compatibility: [.ioSurfaceCoreAnimation]
+        ))
         return buffer
     }
 
@@ -161,30 +169,33 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
     private func enqueueIfNeeded() {
         guard dirty, let canvas, let pool else { return }
         dirty = false
-        var frame: CVPixelBuffer?
-        CVPixelBufferPoolCreatePixelBuffer(nil, pool, &frame)
-        guard let frame else { return }
+        guard var frame = try? pool.makeMutablePixelBuffer() else { return }
         CVPixelBufferLockBaseAddress(canvas, .readOnly)
-        CVPixelBufferLockBaseAddress(frame, [])
-        var source = vImage_Buffer(data: CVPixelBufferGetBaseAddress(canvas), height: vImagePixelCount(CVPixelBufferGetHeight(canvas)), width: vImagePixelCount(CVPixelBufferGetWidth(canvas)), rowBytes: CVPixelBufferGetBytesPerRow(canvas))
-        var dest = vImage_Buffer(data: CVPixelBufferGetBaseAddress(frame), height: source.height, width: source.width, rowBytes: CVPixelBufferGetBytesPerRow(frame))
-        _ = vImageCopyBuffer(&source, &dest, 4, vImage_Flags(kvImageNoFlags))
-        CVPixelBufferUnlockBaseAddress(frame, [])
-        CVPixelBufferUnlockBaseAddress(canvas, .readOnly)
-
-        var format: CMVideoFormatDescription?
-        CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: frame, formatDescriptionOut: &format)
-        guard let format else { return }
-        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()), decodeTimeStamp: .invalid)
-        var sample: CMSampleBuffer?
-        CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: frame, formatDescription: format, sampleTiming: &timing, sampleBufferOut: &sample)
-        guard let sample else { return }
-        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true) as? [NSMutableDictionary] {
-            attachments.first?[kCMSampleAttachmentKey_DisplayImmediately] = true
+        frame.accessUnsafeMutableRawPlaneBytes { planes in
+            guard let plane = planes.first else { return }
+            var source = vImage_Buffer(
+                data: CVPixelBufferGetBaseAddress(canvas), height: vImagePixelCount(CVPixelBufferGetHeight(canvas)),
+                width: vImagePixelCount(CVPixelBufferGetWidth(canvas)), rowBytes: CVPixelBufferGetBytesPerRow(canvas)
+            )
+            var dest = vImage_Buffer(
+                data: plane.bytes.baseAddress, height: source.height, width: source.width, rowBytes: plane.properties.bytesPerRow
+            )
+            _ = vImageCopyBuffer(&source, &dest, 4, vImage_Flags(kvImageNoFlags))
         }
-        let renderer = layer.sampleBufferRenderer
-        if renderer.status == .failed { renderer.flush() }
-        renderer.enqueue(sample)
+        CVPixelBufferUnlockBaseAddress(canvas, .readOnly)
+        var sample = CMReadySampleBuffer(
+            pixelBuffer: CVReadOnlyPixelBuffer(frame), presentationTimeStamp: synchronizer.currentTime()
+        )
+        sample.sampleAttachments.displayImmediately = true
+        switch receiver.enqueueImmediately(CMReadySampleBuffer<CMSampleBuffer.DynamicContent>(sample)) {
+        case .cancelledDueToFlushRequiredToResume, .cancelledDueToError:
+            receiver.flush()
+            dirty = true
+        case .enqueued, .enqueuedWithDecodeFailures, .cancelledDueToFlush:
+            break
+        @unknown default:
+            break
+        }
     }
 
     // MARK: AVPictureInPictureSampleBufferPlaybackDelegate

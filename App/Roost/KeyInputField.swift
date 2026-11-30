@@ -28,7 +28,7 @@ struct KeyInputField<Accessory: View>: UIViewRepresentable {
         if isActive, !view.isFirstResponder {
             DispatchQueue.main.async { view.becomeFirstResponder() }
         } else if !isActive, view.isFirstResponder {
-            view.resignFirstResponder()
+            _ = view.resignFirstResponder()
         }
     }
 
