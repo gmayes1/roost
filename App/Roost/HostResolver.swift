@@ -4,7 +4,7 @@ import Network
 
 /// Looks up a Mac's name before connecting and remembers the address it found, so a session can still start
 /// when the name lookup fails (Tailscale's DNS reconnecting, or a network change mid-lookup).
-enum HostResolver {
+nonisolated enum HostResolver {
     private static let prefix = "lastAddress."
 
     /// The address to dial: a fresh lookup, else the last address that worked for this name, else the name.
@@ -41,9 +41,13 @@ enum HostResolver {
         var list: UnsafeMutablePointer<addrinfo>?
         guard getaddrinfo(host, nil, &hints, &list) == 0, let first = list else { return nil }
         defer { freeaddrinfo(list) }
-        var name = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-        guard getnameinfo(first.pointee.ai_addr, first.pointee.ai_addrlen, &name, socklen_t(name.count), nil, 0, NI_NUMERICHOST) == 0
-        else { return nil }
-        return String(cString: name)
+        var name = [UInt8](repeating: 0, count: Int(NI_MAXHOST))
+        let status = name.withUnsafeMutableBufferPointer { buffer in
+            buffer.withMemoryRebound(to: CChar.self) {
+                getnameinfo(first.pointee.ai_addr, first.pointee.ai_addrlen, $0.baseAddress, socklen_t($0.count), nil, 0, NI_NUMERICHOST)
+            }
+        }
+        guard status == 0 else { return nil }
+        return String(decoding: name.prefix { $0 != 0 }, as: UTF8.self)
     }
 }
