@@ -22,7 +22,7 @@ private let srtpBlob = (0..<46).map { UInt8($0) }
 private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
 
 @Suite struct HPSRTPTests {
-    @Test func derivedKeysForBothLabelSets() throws {
+    @Test func `Derived keys for both label sets`() throws {
         let rtp = try HPSRTPSessionKeys(masterBlob: srtpBlob, rtcp: false)
         #expect(hpHexString(rtp.cipherKey) == "0e674e2db90fd074b7d117ff27482569aa7704a12a1a9bda69d33fcc7f96db40")
         #expect(hpHexString(rtp.authKey) == "db98d1dedda0ab3e59c2048a813e92d6061c78c2")
@@ -33,7 +33,7 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         #expect(hpHexString(rtcp.salt) == "75df1762c998d13b9fd183f442bf")
     }
 
-    @Test func srtcpBlobDerivation() throws {
+    @Test func `SRTCP blob derivation`() throws {
         #expect(hpHexString(srtcpBlob) == "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e")
         let keys = try HPSRTPSessionKeys(masterBlob: srtcpBlob, rtcp: true)
         #expect(hpHexString(keys.cipherKey) == "8270752381d441b000c6ce9b45ca301be1688fcc1f079fb4a555dce5f76e393e")
@@ -41,7 +41,7 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         #expect(hpHexString(keys.salt) == "000535d5938ff3104b1772f2565f")
     }
 
-    @Test func protectedAudioKeepalivesAndDecryption() throws {
+    @Test func `Protected audio keepalives and decryption`() throws {
         var sender = try HPSRTPSender(masterBlob: srtpBlob, ssrc: 0x1122_3344, payloadType: 101, timestampIncrement: 480)
         let payload: [UInt8] = [0x00, 0x68, 0x34, 0x00]
         let first = sender.protect(payload: payload)
@@ -58,7 +58,7 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         #expect(packet.payload == payload)
     }
 
-    @Test func tamperedPacketIsRejected() throws {
+    @Test func `Tampered packet is rejected`() throws {
         var sender = try HPSRTPSender(masterBlob: srtpBlob, ssrc: 1, payloadType: 100)
         var bytes = sender.protect(payload: [1, 2, 3, 4, 5])
         bytes[13] ^= 1
@@ -69,7 +69,7 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         #expect(short == nil)
     }
 
-    @Test func rolloverAcrossSequenceWrap() throws {
+    @Test func `Rollover across sequence wrap`() throws {
         var sender = try HPSRTPSender(masterBlob: srtpBlob, ssrc: 0x1122_3344, payloadType: 101, sequence: 0xfffe)
         var receiver = try HPSRTPReceiver(masterBlob: srtpBlob)
         var sequences: [UInt16] = []
@@ -84,7 +84,7 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         #expect(receiver.extendedSequence(ssrc: 0x1122_3344) == 0x0001_0001)
     }
 
-    @Test func rolloverIsTrackedPerSSRC() throws {
+    @Test func `Rollover is tracked per SSRC`() throws {
         var a = try HPSRTPSender(masterBlob: srtpBlob, ssrc: 10, payloadType: 100, sequence: 0xffff)
         var b = try HPSRTPSender(masterBlob: srtpBlob, ssrc: 20, payloadType: 100)
         var receiver = try HPSRTPReceiver(masterBlob: srtpBlob)
@@ -108,7 +108,7 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
     private let first = "0020b9240a240eb5b5e0533f37f46b64c974776d981fda19bff1e3e47a46836f8a17"
     private let second = "0040a4a57000855917519acce2d6c5af24776e85c012b42cffa32c4b73e3c6285fe202c9d74dd4309368957046c26e34e31a698f6d0db2b49bd8c9a3f8123f470d6d"
 
-    @Test func rekeyUnwrap() throws {
+    @Test func `Rekey unwrap`() throws {
         let payload = hpHex("00000001f39ebcb1c9015b786c0d98dccd780bd82903f3e55692697a3b10bbaeaab20ac1")
         let (key, iv) = try HPRekey.unwrap(payload36: payload, wrapKey: wrapKey)
         #expect(hpHexString(key) == "6465666768696a6b6c6d6e6f70717273")
@@ -116,7 +116,7 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         #expect(throws: HPRecordError.self) { try HPRekey.unwrap(payload36: [1, 2], wrapKey: wrapKey) }
     }
 
-    @Test func sealedRecordsMatchVectors() throws {
+    @Test func `Sealed records match vectors`() throws {
         var sealer = try HPRecordSealer(contentKey: contentKey, contentIV: contentIV)
         let one = try sealer.seal(hpHex("0400000100000061"))
         let two = try sealer.seal([UInt8](repeating: 0x78, count: 40))
@@ -125,14 +125,14 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         #expect(sealer.sequence == 2)
     }
 
-    @Test func openerDecodesBothRecordsInOrder() throws {
+    @Test func `Opener decodes both records in order`() throws {
         var opener = try HPRecordOpener(contentKey: contentKey, contentIV: contentIV)
         let bodies = try opener.feed(hpHex(first) + hpHex(second))
         #expect(bodies == [hpHex("0400000100000061"), [UInt8](repeating: 0x78, count: 40)])
         #expect(opener.expected == 2)
     }
 
-    @Test func openerIsIncremental() throws {
+    @Test func `Opener is incremental`() throws {
         var opener = try HPRecordOpener(contentKey: contentKey, contentIV: contentIV)
         var bodies: [[UInt8]] = []
         for byte in hpHex(first) + hpHex(second) {
@@ -143,7 +143,7 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         #expect(bodies[0] == hpHex("0400000100000061"))
     }
 
-    @Test func openerAcceptsCounterAheadOfExpected() throws {
+    @Test func `Opener accepts counter ahead of expected`() throws {
         var sealer = try HPRecordSealer(contentKey: contentKey, contentIV: contentIV, sequence: 3)
         var opener = try HPRecordOpener(contentKey: contentKey, contentIV: contentIV)
         let body: [UInt8] = [1, 2, 3, 4, 5]
@@ -153,7 +153,7 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         #expect(opener.expected == 5)
     }
 
-    @Test func openerDropsCorruptRecordAndStaysInSync() throws {
+    @Test func `Opener drops corrupt record and stays in sync`() throws {
         var sealer = try HPRecordSealer(contentKey: contentKey, contentIV: contentIV)
         var opener = try HPRecordOpener(contentKey: contentKey, contentIV: contentIV)
         var bad = try sealer.seal([9, 9])
@@ -167,7 +167,7 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         #expect(opener.expected == 2)
     }
 
-    @Test func openerRejectsBadLength() throws {
+    @Test func `Opener rejects bad length`() throws {
         var opener = try HPRecordOpener(contentKey: contentKey, contentIV: contentIV)
         #expect(throws: HPRecordError.self) { try opener.feed([0x00, 0x11, 0x00]) }
     }
@@ -189,7 +189,7 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         #expect(HPRTCP.fullIntraRequest(senderSSRC: sender, targetSSRC: target, sequence: 7) == hpHex("84ce0004aabbccdd000000000102030407000000"))
     }
 
-    @Test func senderReportLayout() {
+    @Test func `Sender report layout`() {
         let sr = HPRTCP.emptySenderReport(senderSSRC: 9, ntpSeconds: 1, ntpFraction: 2, rtpTimestamp: 3)
         #expect(sr == hpHex("80c8000600000009 00000001 00000002 00000003 00000000 00000000"))
         let live = HPRTCP.emptySenderReport(senderSSRC: 9)
@@ -197,7 +197,7 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         #expect(live[0..<8] == sr[0..<8])
     }
 
-    @Test func receiverReportBlockLayout() {
+    @Test func `Receiver report block layout`() {
         let block = HPRTCPReportBlock(
             ssrc: 0x1122_3344, fractionLost: 0x40, cumulativeLost: 0x010203, extendedHighestSequence: 0x0001_fffe,
             jitter: 0x384, lastSenderReport: 0xaabb_ccdd, delaySinceLastSenderReport: 0x0001_8000)
@@ -206,12 +206,12 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         #expect(HPRTCP.receiverReport(senderSSRC: 9, blocks: []) == hpHex("80c900010000 0009"))
     }
 
-    @Test func nackWrapAround() {
+    @Test func `NACK wrap around`() {
         let nack = HPRTCP.genericNACK(senderSSRC: 1, mediaSSRC: 2, lost: [0xfffe, 0xffff, 1, 0xfffe])
         #expect(nack == hpHex("81cd0003 00000001 00000002 fffe0005"))
     }
 
-    @Test func srtcpOutputsAndRoundTrip() throws {
+    @Test func `SRTCP outputs and round trip`() throws {
         var sender = try HPSRTCPSender(masterBlob: srtcpBlob)
         let first = sender.protect(hpHex(keyframe))
         #expect(hpHexString(first) == "80c90001aabbccddf102c7a6d44d18b02b9e3ac6e4b100a82a0168497c4928ae84bfc52534aae5a266442f1eb3e99331800000006d09dc31795b00fa968e")
@@ -237,7 +237,7 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
 }
 
 @Suite struct HPPointerBlockTests {
-    @Test func encryptedPointerBlock() {
+    @Test func `Encrypted pointer block`() {
         let key = (100..<116).map { UInt8($0) }
         let block = hpHex("00000000000000000000ff0104d20237")
         let sealed = HPCrypto.aes128ECBEncrypt(key: key, blocks: block)
@@ -245,7 +245,7 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         #expect(HPCrypto.aes128ECBDecrypt(key: key, blocks: sealed) == block)
     }
 
-    @Test func digestsAndHMAC() {
+    @Test func `Digests and HMAC`() {
         #expect(hpHexString(HPCrypto.sha1(Array("abc".utf8))) == "a9993e364706816aba3e25717850c26c9cd0d89d")
         #expect(hpHexString(HPCrypto.sha256(Array("abc".utf8))).hasPrefix("ba7816bf8f01cfea"))
         #expect(hpHexString(HPCrypto.sha512(Array("abc".utf8))).hasPrefix("ddaf35a193617aba"))
@@ -253,7 +253,7 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
             == "de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9")
     }
 
-    @Test func cbcChainingMatchesOneShot() {
+    @Test func `CBC chaining matches one shot`() {
         let key = (0..<16).map { UInt8($0) }
         let data = (0..<64).map { UInt8($0 &* 3) }
         var whole = [UInt8](repeating: 7, count: 16)

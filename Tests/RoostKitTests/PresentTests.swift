@@ -6,7 +6,7 @@ import Testing
 
 @MainActor
 @Suite struct PresentTests {
-    @Test func streamsTilesAndPresentsThroughALayerAcrossResizes() throws {
+    @Test func `Streams tiles and presents through a layer across resizes`() throws {
         let display = try RemoteDisplay()
         let layer = CAMetalLayer()
         display.attach(layer)

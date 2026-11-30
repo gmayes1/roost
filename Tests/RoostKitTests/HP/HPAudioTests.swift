@@ -3,7 +3,7 @@ import Testing
 @testable import RoostKit
 
 @Suite struct HPAudioTests {
-    @Test func silentAccessUnitDecodesTo480StereoZeros() throws {
+    @Test func `Silent access unit decodes to 480 stereo zeros`() throws {
         let decoder = try HPAudioDecoder()
         var frames = 0
         var peak: Float = 0
@@ -21,7 +21,7 @@ import Testing
     }
 
     @MainActor
-    @Test func playerStartsAfterPrimingAndStops() throws {
+    @Test func `Player starts after priming and stops`() throws {
         let player = try HPAudioPlayer()
         for _ in 0..<3 { player.enqueue([0, 0, 0, 0]) }
         #expect(!player.isPlaying)

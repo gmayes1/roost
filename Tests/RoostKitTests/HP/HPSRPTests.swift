@@ -17,7 +17,7 @@ import Testing
     static let salt = (0..<32).map { UInt8($0) }
     static let options = Array("mda=SHA-512,replay_detection,conf+int=ChaCha20-Poly1305,kdf=SALTED-SHA512-PBKDF2".utf8)
 
-    @Test func proofMatchesIndependentImplementation() throws {
+    @Test func `Proof matches independent implementation`() throws {
         let challenge = HPSRPClient.Challenge(modulus: Self.n, generator: [5], salt: Self.salt, serverPublic: Self.b, iterations: 1000, options: Self.options)
         let privateKey = (0..<64).map { UInt8((11 * $0 + 5) % 256) }
         let proof = try HPSRPClient.prove(challenge, password: "correct horse", privateKey: privateKey)
@@ -27,7 +27,7 @@ import Testing
         #expect(proof.wrapKey == Self.hex("a0be8fbd528a78eb2f303d3a657d8947"))
     }
 
-    @Test func parsesChallengeLayout() throws {
+    @Test func `Parses challenge layout`() throws {
         var body: [UInt8] = [3] + [0, 0, 4, 0x8d] + [0, 0, 4, 0x89] + [0]
         body += [0x02, 0x01, 0x00] + Self.n
         body += [0x00, 0x01, 0x05]
@@ -45,11 +45,11 @@ import Testing
         #expect(challenge.options == Self.options)
     }
 
-    @Test func shortChallengeMeansLegacyPath() {
+    @Test func `Short challenge means legacy path`() {
         #expect(throws: HPSRPClient.Failure.challengeTooShort(12)) { try HPSRPClient.parseChallenge([UInt8](repeating: 0, count: 12)) }
     }
 
-    @Test func proofMessageLayout() throws {
+    @Test func `Proof message layout`() throws {
         let proof = HPSRPClient.Proof(clientPublic: [UInt8](repeating: 1, count: 512), m1: [UInt8](repeating: 2, count: 64), sessionKey: [], wrapKey: [])
         let message = HPSRPClient.proofMessage(proof, options: Self.options)
         #expect(message.count == 1080)
@@ -58,7 +58,7 @@ import Testing
         #expect(Array(message[12..<18]) == [0x02, 0xaa, 0, 0, 0x02, 0xa6])
     }
 
-    @Test func identityRoundTripsThroughRSA() throws {
+    @Test func `Identity round trips through RSA`() throws {
         let attributes: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: 2048]
         var error: Unmanaged<CFError>?
         let privateKey = try #require(SecKeyCreateRandomKey(attributes as CFDictionary, &error))

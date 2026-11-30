@@ -25,14 +25,14 @@ import Testing
 
     func px(_ p: [UInt8], _ w: Int, _ x: Int, _ y: Int) -> [UInt8] { Array(p[((y * w + x) * 4)..<((y * w + x) * 4 + 3)]) }
 
-    @Test func drawsScreen() throws {
+    @Test func `Draws screen`() throws {
         let display = try RemoteDisplay()
         display.apply(FrameUpdate(width: 64, height: 32, rects: [DirtyRect(x: 0, y: 0, width: 64, height: 32, pixels: solid(64, 32, bgr: (0, 200, 0)))]))
         let out = renderPixels(display, width: 128, height: 64, placement: .init(screen: CGRect(x: 0, y: 0, width: 128, height: 64), cursor: nil, nearest: true))
         #expect(px(out, 128, 64, 32) == [0, 200, 0])
     }
 
-    @Test func drawsScreenAndCursor() throws {
+    @Test func `Draws screen and cursor`() throws {
         let display = try RemoteDisplay()
         display.apply(FrameUpdate(width: 64, height: 32, rects: [DirtyRect(x: 0, y: 0, width: 64, height: 32, pixels: solid(64, 32, bgr: (0, 200, 0)))]))
         display.setCursor(RemoteCursor(width: 8, height: 8, pixels: solid(8, 8, bgr: (0, 0, 255)), hotspot: .zero))
@@ -41,7 +41,7 @@ import Testing
         #expect(px(out, 128, 12, 12) == [0, 0, 255])
     }
 
-    @Test func dirtyRectUpdatesOnlyItsRegion() throws {
+    @Test func `Dirty rect updates only its region`() throws {
         let display = try RemoteDisplay()
         display.apply(FrameUpdate(width: 64, height: 32, rects: [DirtyRect(x: 0, y: 0, width: 64, height: 32, pixels: solid(64, 32, bgr: (0, 200, 0)))]))
         display.apply(FrameUpdate(width: 64, height: 32, rects: [DirtyRect(x: 0, y: 0, width: 8, height: 8, pixels: solid(8, 8, bgr: (255, 0, 0)))]))
@@ -50,7 +50,7 @@ import Testing
         #expect(px(out, 64, 40, 20) == [0, 200, 0])
     }
 
-    @Test func largeScreenLikeTheMacStudio() throws {
+    @Test func `Large screen like the Mac Studio`() throws {
         let display = try RemoteDisplay()
         display.apply(FrameUpdate(width: 4096, height: 2304, rects: [DirtyRect(x: 0, y: 0, width: 4096, height: 2304, pixels: solid(4096, 2304, bgr: (10, 20, 200)))]))
         display.setCursor(RemoteCursor(width: 32, height: 32, pixels: solid(32, 32, bgr: (0, 0, 255)), hotspot: .zero))
@@ -81,7 +81,7 @@ import Testing
         return pb
     }
 
-    @Test func tilesStackAndConvertBT709FullRange() throws {
+    @Test func `Tiles stack and convert BT.709 full range`() throws {
         let display = try RemoteDisplay()
         display.drawTile(ycbcrTile(width: 64, height: 40, y: 128, cb: 128, cr: 128), row: 0, canvasWidth: 64, canvasHeight: 64)
         display.drawTile(ycbcrTile(width: 64, height: 40, y: 54, cb: 98, cr: 255), row: 32, canvasWidth: 64, canvasHeight: 64)

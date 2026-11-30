@@ -75,7 +75,7 @@ import VideoToolbox
 
     final class Marker {}
 
-    @Test func hevc444Hardware() async throws {
+    @Test func `HEVC 4:4:4 decodes in hardware`() async throws {
         print("PROBE hw-support HEVC:", VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC))
         let hw = try await decode("hevc444", requireHardware: true, pixelFormat: kCVPixelFormatType_444YpCbCr8BiPlanarFullRange)
         print("PROBE hevc444 hardware:", hw)

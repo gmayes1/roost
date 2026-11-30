@@ -5,7 +5,7 @@ import Testing
 
 @Suite struct HPMediaSocketTests {
     @Test(.timeLimit(.minutes(1)))
-    func twoFixedPortSocketsExchangeDatagrams() async throws {
+    func `Two fixed port sockets exchange datagrams`() async throws {
         let a = HPMediaSocket(host: "127.0.0.1", port: 45_901)
         try await a.start()
         a.send([0])

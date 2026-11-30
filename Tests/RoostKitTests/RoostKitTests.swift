@@ -4,12 +4,12 @@ import Testing
 @testable import RoostKit
 
 @Suite struct BigUIntTests {
-    @Test func smallModPow() {
+    @Test func `Small modPow`() {
         let r = BigUInt(4).power(BigUInt(13), modulus: BigUInt(497))
         #expect(r == BigUInt(445))
     }
 
-    @Test func multiLimbModPow() {
+    @Test func `Multi-limb modPow`() {
         let p = BigUInt(bigEndian: [UInt8](repeating: 0xFF, count: 15) + [0xC5])
         let r = BigUInt(5).power(BigUInt(bigEndian: [UInt8](repeating: 0xAB, count: 16)), modulus: p)
         #expect(r.bigEndianBytes(count: 16) == hex("1e588ab68dffd5d7dbdb6a8ee3e121e9"))
@@ -18,12 +18,12 @@ import Testing
         #expect(r2.bigEndianBytes(count: 32) == hex("d73d4c35146f8aa077bbca603263fa959af161265fa963faf9f04d19b249c0f0"))
     }
 
-    @Test func roundTripBytes() {
+    @Test func `Round trip bytes`() {
         let bytes: [UInt8] = [0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
         #expect(BigUInt(bigEndian: bytes).bigEndianBytes(count: bytes.count) == bytes)
     }
 
-    @Test func diffieHellmanAgrees() {
+    @Test func `Diffie-Hellman agrees`() {
         let prime = BigUInt(bigEndian: [UInt8](repeating: 0xFF, count: 31) + [0x43])
         let g = BigUInt(5)
         let a = BigUInt(bigEndian: [UInt8](repeating: 0x5A, count: 24))
@@ -46,7 +46,7 @@ func hex(_ s: String) -> [UInt8] {
 }
 
 @Suite struct ZRLETests {
-    @Test func solidAndPaletteTiles() throws {
+    @Test func `Solid and palette tiles`() throws {
         let fb = Framebuffer(width: 8, height: 2)
         var data: [UInt8] = [2, 1, 2, 3, 9, 8, 7]
         data += [0b1010_1010, 0b0101_0101]
@@ -56,7 +56,7 @@ func hex(_ s: String) -> [UInt8] {
         #expect(Array(fb.pixels[32..<36]) == [1, 2, 3, 255])
     }
 
-    @Test func plainRLE() throws {
+    @Test func `Plain RLE`() throws {
         let fb = Framebuffer(width: 4, height: 1)
         try ZRLE.decode([128, 10, 20, 30, 2, 40, 50, 60, 0], into: fb, x: 0, y: 0, w: 4, h: 1)
         #expect(Array(fb.pixels[8..<12]) == [10, 20, 30, 255])
@@ -77,7 +77,7 @@ struct TestServerTests {
         return RFBCredentials(username: c.username, password: c.password)
     }
 
-    @Test func connectsAndDecodesScreen() async throws {
+    @Test func `Connects and decodes screen`() async throws {
         let session = RFBSession(host: "127.0.0.1", port: 5999, credentials: try loadCredentials())
         try await session.start()
         var mirror: [UInt8] = []
@@ -121,7 +121,7 @@ struct TestServerTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func resizeTriggersFullRefresh() async throws {
+    func `Resize triggers full refresh`() async throws {
         let session = RFBSession(host: "127.0.0.1", port: 5999, credentials: try loadCredentials())
         try await session.start()
         var mirror: [UInt8] = []
@@ -151,7 +151,7 @@ struct TestServerTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func clientResizeIsHonoured() async throws {
+    func `Client resize is honoured`() async throws {
         let session = RFBSession(host: "127.0.0.1", port: 5999, credentials: try loadCredentials())
         try await session.start()
         var sizes: [(Int, Int)] = []
@@ -175,7 +175,7 @@ struct TestServerTests {
         await session.stop()
     }
 
-    @Test func rejectsWrongPassword() async throws {
+    @Test func `Rejects wrong password`() async throws {
         let session = RFBSession(host: "127.0.0.1", port: 5999,
                                  credentials: RFBCredentials(username: "roost-test", password: "wrong"))
         await #expect(throws: RFBError.self) { try await session.start() }
