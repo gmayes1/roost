@@ -131,18 +131,7 @@ public actor HPSession {
     // MARK: Lifecycle
 
     public func start() async throws {
-        let decoded = continuation
-        decoder = HPVideoDecoder(
-            onFrame: { [weak self] frame in
-                guard let self else { return }
-                Task { await self.deliver(frame) }
-                _ = decoded
-            },
-            onProblem: { [weak self] problem in
-                guard let self else { return }
-                Task { await self.decoderProblem(problem) }
-            }
-        )
+        decoder = HPVideoDecoder()
         try await audioSocket.start()
         try await videoSocket.start()
         let punch = Task { [audioSocket, videoSocket] in
@@ -473,7 +462,14 @@ public actor HPSession {
             if loss.tile == 0 { decoder.noteGap() }
             requestKeyframe(tiles: [loss.tile], reason: .incompleteUnit, now: now)
         }
-        for unit in batch.units { decoder.submit(unit) }
+        for unit in batch.units {
+            for output in decoder.submit(unit) {
+                switch output {
+                case .frame(let frame): deliver(frame)
+                case .problem(let problem): decoderProblem(problem)
+                }
+            }
+        }
     }
 
     private func deliver(_ frame: HPDecodedFrame) {
@@ -544,7 +540,7 @@ public actor HPSession {
         let y = min(max(Int(point.y.rounded()), 0), max(canvas.height - 1, 0))
         let key = contentKey
         return HPMessages.pointerEvent(buttons: buttons, x: x, y: y) { block in
-            (try? HPCrypto.aes128ECBEncrypt(key: key, blocks: block)) ?? block
+            HPCrypto.aes128ECBEncrypt(key: key, blocks: block)
         }
     }
 

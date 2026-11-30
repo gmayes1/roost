@@ -10,6 +10,12 @@ public struct HPDecodedFrame: @unchecked Sendable {
     public let height: Int
 }
 
+/// What one submission produced, in decode order.
+public enum HPDecoderOutput {
+    case frame(HPDecodedFrame)
+    case problem(HPDecoderProblem)
+}
+
 /// A decode-side problem the caller should answer with a keyframe request.
 public enum HPDecoderProblem: Sendable, Equatable {
     case missingParameterSets(tile: Int)
@@ -44,7 +50,8 @@ public enum HPTileStacking {
     }
 }
 
-/// One VideoToolbox session shared by all tiles, fed length-prefixed VCL NAL units.
+/// One VideoToolbox session shared by all tiles, fed length-prefixed VCL NAL units. Decoding is synchronous,
+/// so each `submit` returns the pictures and problems it produced, in order, on the caller's isolation.
 public final class HPVideoDecoder {
     /// Pixel format requested from VideoToolbox: 4:4:4 bi-planar full range ('444f').
     public static let pixelFormat = kCVPixelFormatType_444YpCbCr8BiPlanarFullRange
@@ -52,8 +59,7 @@ public final class HPVideoDecoder {
     public private(set) var parameterSets = HPParameterSets()
     public private(set) var isWaitingForIRAP = true
 
-    private let onFrame: @Sendable (HPDecodedFrame) -> Void
-    private let onProblem: @Sendable (HPDecoderProblem) -> Void
+    private var outputs: [HPDecoderOutput] = []
     private var session: VTDecompressionSession?
     private var format: CMVideoFormatDescription?
     private var formatStale = true
@@ -65,14 +71,7 @@ public final class HPVideoDecoder {
         var image: CVImageBuffer?
     }
 
-    /// Creates a decoder that reports pictures and problems through the given callbacks.
-    public init(
-        onFrame: @escaping @Sendable (HPDecodedFrame) -> Void,
-        onProblem: @escaping @Sendable (HPDecoderProblem) -> Void = { _ in }
-    ) {
-        self.onFrame = onFrame
-        self.onProblem = onProblem
-    }
+    public init() {}
 
     deinit {
         if let session { VTDecompressionSessionInvalidate(session) }
@@ -92,12 +91,15 @@ public final class HPVideoDecoder {
     }
 
     /// Decodes the NAL units of one access unit in order.
-    public func submit(_ unit: HPAccessUnit) {
+    @discardableResult
+    public func submit(_ unit: HPAccessUnit) -> [HPDecoderOutput] {
         submit(nals: unit.nals, tile: unit.tile)
     }
 
     /// Decodes NAL units for a tile: parameter sets update the cache, each VCL NAL is its own sample.
-    public func submit(nals: [HPNALUnit], tile: Int) {
+    @discardableResult
+    public func submit(nals: [HPNALUnit], tile: Int) -> [HPDecoderOutput] {
+        outputs.removeAll(keepingCapacity: true)
         for nal in nals {
             switch nal.type {
             case 32 ... 34:
@@ -110,6 +112,7 @@ public final class HPVideoDecoder {
                 break
             }
         }
+        return outputs
     }
 
     private func invalidateSession() {
@@ -124,7 +127,7 @@ public final class HPVideoDecoder {
             guard tile == 0, nal.isIRAP else { return }
         }
         guard parameterSets.isComplete else {
-            onProblem(.missingParameterSets(tile: tile))
+            outputs.append(.problem(.missingParameterSets(tile: tile)))
             return
         }
         guard prepareSession() else { return }
@@ -144,7 +147,7 @@ public final class HPVideoDecoder {
             allocator: nil, memoryBlock: nil, blockLength: data.count, blockAllocator: nil,
             customBlockSource: nil, offsetToData: 0, dataLength: data.count, flags: 0, blockBufferOut: &block)
         guard status == noErr, let block else {
-            onProblem(.decodeFailed(tile: tile, status: status))
+            outputs.append(.problem(.decodeFailed(tile: tile, status: status)))
             return
         }
         status = data.withUnsafeBytes {
@@ -152,7 +155,7 @@ public final class HPVideoDecoder {
                 with: $0.baseAddress!, blockBuffer: block, offsetIntoDestination: 0, dataLength: data.count)
         }
         guard status == noErr else {
-            onProblem(.decodeFailed(tile: tile, status: status))
+            outputs.append(.problem(.decodeFailed(tile: tile, status: status)))
             return
         }
         counter += 1
@@ -165,7 +168,7 @@ public final class HPVideoDecoder {
             sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleSizeEntryCount: 1,
             sampleSizeArray: &size, sampleBufferOut: &sample)
         guard status == noErr, let sample else {
-            onProblem(.decodeFailed(tile: tile, status: status))
+            outputs.append(.problem(.decodeFailed(tile: tile, status: status)))
             return
         }
 
@@ -182,14 +185,14 @@ public final class HPVideoDecoder {
         VTDecompressionSessionWaitForAsynchronousFrames(session)
         if status != noErr || result.status != noErr {
             isWaitingForIRAP = true
-            onProblem(.decodeFailed(tile: tile, status: status != noErr ? status : result.status))
+            outputs.append(.problem(.decodeFailed(tile: tile, status: status != noErr ? status : result.status)))
             return
         }
         guard let image = result.image, !result.flags.contains(.frameDropped) else {
-            onProblem(.missingReferences(tile: tile))
+            outputs.append(.problem(.missingReferences(tile: tile)))
             return
         }
-        onFrame(HPDecodedFrame(tile: tile, pixelBuffer: image, height: CVPixelBufferGetHeight(image)))
+        outputs.append(.frame(HPDecodedFrame(tile: tile, pixelBuffer: image, height: CVPixelBufferGetHeight(image))))
     }
 
     private func prepareSession() -> Bool {
@@ -215,7 +218,7 @@ public final class HPVideoDecoder {
                 imageBufferAttributes: attributes as CFDictionary, outputCallback: nil,
                 decompressionSessionOut: &created)
             guard status == noErr, let created else {
-                onProblem(.sessionCreationFailed(status: status))
+                outputs.append(.problem(.sessionCreationFailed(status: status)))
                 return false
             }
             session = created
@@ -245,7 +248,7 @@ public final class HPVideoDecoder {
                 formatDescriptionOut: &description)
         }
         guard status == noErr, let description else {
-            onProblem(.formatDescriptionFailed(status: status))
+            outputs.append(.problem(.formatDescriptionFailed(status: status)))
             return nil
         }
         return description

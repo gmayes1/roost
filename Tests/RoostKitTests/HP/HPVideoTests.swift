@@ -418,27 +418,23 @@ struct HPTileStackingTests {
     }
 }
 
-private final class FrameLog: @unchecked Sendable {
-    private let lock = NSLock()
-    private var frames: [(tile: Int, format: OSType, width: Int, height: Int, reported: Int)] = []
-    private var problems: [HPDecoderProblem] = []
+private final class FrameLog {
+    private(set) var frames: [(tile: Int, format: OSType, width: Int, height: Int, reported: Int)] = []
+    private(set) var problems: [HPDecoderProblem] = []
 
-    func add(_ f: HPDecodedFrame) {
-        lock.lock()
-        frames.append((f.tile, CVPixelBufferGetPixelFormatType(f.pixelBuffer), CVPixelBufferGetWidth(f.pixelBuffer), CVPixelBufferGetHeight(f.pixelBuffer), f.height))
-        lock.unlock()
-    }
-
-    func add(_ p: HPDecoderProblem) {
-        lock.lock()
-        problems.append(p)
-        lock.unlock()
+    func record(_ outputs: [HPDecoderOutput]) {
+        for output in outputs {
+            switch output {
+            case .frame(let f):
+                frames.append((f.tile, CVPixelBufferGetPixelFormatType(f.pixelBuffer), CVPixelBufferGetWidth(f.pixelBuffer), CVPixelBufferGetHeight(f.pixelBuffer), f.height))
+            case .problem(let p):
+                problems.append(p)
+            }
+        }
     }
 
     var snapshot: (frames: [(tile: Int, format: OSType, width: Int, height: Int, reported: Int)], problems: [HPDecoderProblem]) {
-        lock.lock()
-        defer { lock.unlock() }
-        return (frames, problems)
+        (frames, problems)
     }
 }
 
@@ -499,12 +495,12 @@ struct HPVideoDecoderTests {
         #expect(vcl[0].isIRAP)
 
         let log = FrameLog()
-        let decoder = HPVideoDecoder(onFrame: { log.add($0) }, onProblem: { log.add($0) })
-        decoder.submit(nals: [vcl[1]], tile: 0)
+        let decoder = HPVideoDecoder()
+        log.record(decoder.submit(nals: [vcl[1]], tile: 0))
         #expect(log.snapshot.frames.isEmpty)
         #expect(decoder.isWaitingForIRAP)
 
-        for nal in nals { decoder.submit(nals: [nal], tile: 0) }
+        for nal in nals { log.record(decoder.submit(nals: [nal], tile: 0)) }
         let snap = log.snapshot
         #expect(snap.problems.isEmpty)
         #expect(snap.frames.count == 5)
@@ -521,13 +517,13 @@ struct HPVideoDecoderTests {
         guard let stream = try encodeHEVC444() else { return }
         let nals = annexBNALs(stream).map { HPNALUnit(bytes: $0, donl: 0) }
         let log = FrameLog()
-        let decoder = HPVideoDecoder(onFrame: { log.add($0) }, onProblem: { log.add($0) })
-        decoder.submit(nals: nals, tile: 1)
+        let decoder = HPVideoDecoder()
+        log.record(decoder.submit(nals: nals, tile: 1))
         #expect(log.snapshot.frames.isEmpty)
-        decoder.submit(nals: nals, tile: 0)
+        log.record(decoder.submit(nals: nals, tile: 0))
         #expect(log.snapshot.frames.count == 5)
         decoder.noteGap()
-        decoder.submit(nals: [nals.filter(\.isVCL)[1]], tile: 0)
+        log.record(decoder.submit(nals: [nals.filter(\.isVCL)[1]], tile: 0))
         #expect(log.snapshot.frames.count == 5)
     }
 
@@ -535,8 +531,8 @@ struct HPVideoDecoderTests {
         guard let stream = try encodeHEVC444() else { return }
         let nals = annexBNALs(stream).map { HPNALUnit(bytes: $0, donl: 0) }
         let log = FrameLog()
-        let decoder = HPVideoDecoder(onFrame: { log.add($0) }, onProblem: { log.add($0) })
-        decoder.submit(nals: nals.filter(\.isVCL), tile: 0)
+        let decoder = HPVideoDecoder()
+        log.record(decoder.submit(nals: nals.filter(\.isVCL), tile: 0))
         #expect(log.snapshot.problems == [.missingParameterSets(tile: 0)])
     }
 }
