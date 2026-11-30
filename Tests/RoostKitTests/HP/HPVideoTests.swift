@@ -111,10 +111,8 @@ struct HPParameterSetTests {
         #expect(sets.orderedSets == [hpHex("4001aa"), hpHex("4201cc"), hpHex("440140"), hpHex("440138")])
     }
 
-    @Test func irapTypes() {
-        for t in 0 ... 40 {
-            #expect(HPParameterSets.isIRAP(nalType: t) == (16 ... 21).contains(t))
-        }
+    @Test(arguments: 0 ... 40) func irapTypes(nalType: Int) {
+        #expect(HPParameterSets.isIRAP(nalType: nalType) == (16 ... 21).contains(nalType))
     }
 }
 

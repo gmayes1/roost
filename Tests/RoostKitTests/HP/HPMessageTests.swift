@@ -75,14 +75,12 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
 }
 
 @Suite struct HPZlibTests {
-    @Test func roundTrip() throws {
-        for size in [0, 1, 17, 1000, 300_000] {
-            let data = (0..<size).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 8) }
-            let compressed = try HPZlib.compress(data)
-            #expect(compressed[0] == 0x78 && compressed[1] == 0x9c)
-            #expect(Array(compressed.suffix(4)) == { var t: [UInt8] = []; HPWire.append32(&t, HPZlib.adler32(data)); return t }())
-            #expect(try HPZlib.inflate(compressed) == data)
-        }
+    @Test(arguments: [0, 1, 17, 1000, 300_000]) func roundTrip(size: Int) throws {
+        let data = (0..<size).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 8) }
+        let compressed = try HPZlib.compress(data)
+        #expect(compressed[0] == 0x78 && compressed[1] == 0x9c)
+        #expect(Array(compressed.suffix(4)) == { var t: [UInt8] = []; HPWire.append32(&t, HPZlib.adler32(data)); return t }())
+        #expect(try HPZlib.inflate(compressed) == data)
     }
 
     @Test func adlerKnownValue() {
@@ -243,31 +241,30 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
         #expect(Array(try HPOffer.build(configuration(alt: true, sixty: false))[6..<10]) == [0, 0, 0, 4])
     }
 
-    @Test func plistsCarryTheFourKeys() throws {
-        let config = configuration()
-        let (audio, video) = try HPOffer.plists(config)
-        for (data, mode, callID) in [(video, 7, "11111111-2222-3333-4444-555555555555"), (audio, 8, "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")] {
-            var format = PropertyListSerialization.PropertyListFormat.xml
-            let object = try PropertyListSerialization.propertyList(from: Data(data), options: [], format: &format)
-            #expect(format.rawValue == PropertyListSerialization.PropertyListFormat.binary.rawValue)
-            let dictionary = try #require(object as? [String: Any])
-            #expect(Set(dictionary.keys) == ["avcMediaStreamOptionRemoteEndpointInfo", "avcMediaStreamNegotiatorMode", "avcMediaStreamNegotiatorMediaBlob", "avcMediaStreamOptionCallID"])
-            #expect(dictionary["avcMediaStreamNegotiatorMode"] as? Int == mode)
-            #expect(dictionary["avcMediaStreamOptionCallID"] as? String == callID)
-            let info = try HPProtobufReader.fields(Array(try #require(dictionary["avcMediaStreamOptionRemoteEndpointInfo"] as? Data)))
-            #expect(info.firstVarint(1) == 0 && info.firstVarint(2) == 1)
-            #expect(info.firstBytes(4) == Array("1.0.0".utf8))
-            let blob = try HPZlib.inflate(Array(try #require(dictionary["avcMediaStreamNegotiatorMediaBlob"] as? Data)))
-            let fields = try HPProtobufReader.fields(blob)
-            #expect(fields.map(\.number) == [1, 2, mode == 7 ? 5 : 3, 6, 8] + Array(repeating: 9, count: 10) + [13, 14, 16, 18])
-            #expect(fields.firstVarint(13) == 1_700_000_000_000_000_000)
-            #expect(fields.firstVarint(14) == 2)
-            #expect(fields.firstVarint(18) == 1)
-            if mode == 7 {
-                #expect(fields.firstBytes(5) == HPOffer.videoDescription(ssrc: 5, longTermReference: true))
-            } else {
-                #expect(fields.firstBytes(3) == HPOffer.audioDescription(ssrc: 7, receiveAudio: true))
-            }
+    @Test(arguments: [(7, "11111111-2222-3333-4444-555555555555"), (8, "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")])
+    func plistsCarryTheFourKeys(mode: Int, callID: String) throws {
+        let (audio, video) = try HPOffer.plists(configuration())
+        let data = mode == 7 ? video : audio
+        var format = PropertyListSerialization.PropertyListFormat.xml
+        let object = try PropertyListSerialization.propertyList(from: Data(data), options: [], format: &format)
+        #expect(format.rawValue == PropertyListSerialization.PropertyListFormat.binary.rawValue)
+        let dictionary = try #require(object as? [String: Any])
+        #expect(Set(dictionary.keys) == ["avcMediaStreamOptionRemoteEndpointInfo", "avcMediaStreamNegotiatorMode", "avcMediaStreamNegotiatorMediaBlob", "avcMediaStreamOptionCallID"])
+        #expect(dictionary["avcMediaStreamNegotiatorMode"] as? Int == mode)
+        #expect(dictionary["avcMediaStreamOptionCallID"] as? String == callID)
+        let info = try HPProtobufReader.fields(Array(try #require(dictionary["avcMediaStreamOptionRemoteEndpointInfo"] as? Data)))
+        #expect(info.firstVarint(1) == 0 && info.firstVarint(2) == 1)
+        #expect(info.firstBytes(4) == Array("1.0.0".utf8))
+        let blob = try HPZlib.inflate(Array(try #require(dictionary["avcMediaStreamNegotiatorMediaBlob"] as? Data)))
+        let fields = try HPProtobufReader.fields(blob)
+        #expect(fields.map(\.number) == [1, 2, mode == 7 ? 5 : 3, 6, 8] + Array(repeating: 9, count: 10) + [13, 14, 16, 18])
+        #expect(fields.firstVarint(13) == 1_700_000_000_000_000_000)
+        #expect(fields.firstVarint(14) == 2)
+        #expect(fields.firstVarint(18) == 1)
+        if mode == 7 {
+            #expect(fields.firstBytes(5) == HPOffer.videoDescription(ssrc: 5, longTermReference: true))
+        } else {
+            #expect(fields.firstBytes(3) == HPOffer.audioDescription(ssrc: 7, receiveAudio: true))
         }
     }
 
