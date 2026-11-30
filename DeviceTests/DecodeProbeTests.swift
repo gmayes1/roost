@@ -25,12 +25,13 @@ import VideoToolbox
         let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
-        reader.add(output)
-        #expect(reader.startReading())
-        var samples: [CMSampleBuffer] = []
-        while let sample = output.copyNextSampleBuffer() { samples.append(sample) }
+        let provider = reader.outputProvider(for: output)
+        try reader.start()
+        var samples: [CMReadySampleBuffer<CMSampleBuffer.DynamicContent>] = []
+        while let sample = try await provider.next() {
+            if sample.sampleCount > 0 { samples.append(sample) }
+        }
         let format = try #require(try await track.load(.formatDescriptions).first)
-        samples = samples.filter { CMSampleBufferGetNumSamples($0) > 0 }
 
         let spec: [CFString: Any] = [kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder: requireHardware]
         let attributes: [CFString: Any] = [kCVPixelBufferPixelFormatTypeKey: pixelFormat, kCVPixelBufferMetalCompatibilityKey: true]
@@ -43,14 +44,16 @@ import VideoToolbox
         guard created == noErr, let session else { return result }
         let box = Box()
         let start = Date()
-        for sample in samples {
-            VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample, flags: [], infoFlagsOut: nil) { status, _, image, _, _ in
-                box.lock.withLock {
-                    if status == noErr, let image {
-                        box.decoded += 1
-                        box.format = CVPixelBufferGetPixelFormatType(image)
-                    } else {
-                        box.errors.append(status)
+        for ready in samples {
+            _ = ready.withUnsafeSampleBuffer { sample in
+                VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample, flags: [], infoFlagsOut: nil) { status, _, image, _, _ in
+                    box.lock.withLock {
+                        if status == noErr, let image {
+                            box.decoded += 1
+                            box.format = CVPixelBufferGetPixelFormatType(image)
+                        } else {
+                            box.errors.append(status)
+                        }
                     }
                 }
             }
