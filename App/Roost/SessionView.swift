@@ -20,7 +20,6 @@ struct SessionView: View {
         }
     }
 
-    @Environment(\.scenePhase) private var scenePhase
     @Bindable var model: SessionModel
 
     @State private var showInfo = false
@@ -30,17 +29,10 @@ struct SessionView: View {
     @AppStorage(Preferences.haptics) private var haptics = true
     @AppStorage(Preferences.showBadge) private var showBadge = true
     @AppStorage(Preferences.pointerSpeed) private var pointerSpeed = 1.0
-    @State private var zoom: CGFloat = 1
-    @State private var zoomAtGestureStart: CGFloat?
-    @State private var offset: CGSize = .zero
-    @State private var offsetAtGestureStart: CGSize?
-    @State private var touch: TouchTracking?
-    @State private var magnifying = false
+    @State private var gestures = GestureScratch()
     @State private var softKeyboard = false
     @State private var hardware = HardwareInput()
     @State private var posture: DuoPosture = .unknown
-    @State private var trackpad = Trackpad()
-    @State private var wheel = ScrollAccumulator()
     @State private var fillSize = CGSize.zero
     @State private var showArrows = false
     @FocusState private var focus: Focus?
@@ -94,9 +86,6 @@ struct SessionView: View {
                 hardware.start(model: model)
             }
             .onDisappear { hardware.stop() }
-            .onChange(of: scenePhase) {
-                if scenePhase != .active { hardware.releaseHeldKeys() }
-            }
             .onChange(of: softKeyboard) {
                 if !softKeyboard { focus = .canvas }
             }
@@ -124,17 +113,11 @@ struct SessionView: View {
     }
 
     private func screenCanvas(size: CGSize, fill: Bool = false) -> some View {
-        let layout = DisplayLayout(container: size, remote: model.remoteSize, zoom: zoom, offset: offset, fill: fill)
+        let framing = model.framing
         return ZStack {
             Color.black
-            RemoteScreen(model: model, layout: layout)
-            if model.phase == .connecting || model.phase == .reconnecting {
-                ProgressView(model.phase == .reconnecting ? "Reconnecting…" : model.stage)
-                    .padding()
-                    .background(.black.opacity(0.6), in: .rect(cornerRadius: 14))
-                    .tint(.white)
-                    .foregroundStyle(.white)
-            }
+            RemoteScreen(model: model)
+            ConnectingOverlay(model: model)
         }
         .overlay(alignment: .bottomLeading) {
             if showInfo, model.phase == .connected {
@@ -154,22 +137,26 @@ struct SessionView: View {
         .contentShape(.rect)
         .onChange(of: size, initial: true) { _, newSize in
             model.viewportChanged(newSize)
+            framing.setFrame(container: newSize, fill: fill)
         }
-        .gesture(primaryGesture(layout))
-        .simultaneousGesture(magnifyGesture(layout))
+        .onChange(of: fill) {
+            framing.setFrame(container: size, fill: fill)
+        }
+        .gesture(primaryGesture)
+        .simultaneousGesture(magnifyGesture)
         .gesture(SecondaryClickGesture { point in
-            model.click(at: layout.remotePoint(for: point), button: .right)
+            model.click(at: framing.layout.remotePoint(for: point), button: .right)
         })
-        .gesture(ScrollWheelGesture(began: { wheel.begin() }) { translation in
-            let ticks = wheel.ticks(for: translation)
+        .gesture(ScrollWheelGesture(began: { gestures.wheel.begin() }) { translation in
+            let ticks = gestures.wheel.ticks(for: translation)
             if ticks.dx != 0 || ticks.dy != 0 { model.scroll(dx: ticks.dx, dy: ticks.dy) }
         })
         .onContinuousHover { phase in
-            guard case .active(let point) = phase, touch == nil else { return }
-            let remote = model.clamp(layout.remotePoint(for: point))
+            guard case .active(let point) = phase, gestures.touch == nil else { return }
+            let remote = model.clamp(framing.layout.remotePoint(for: point))
             if abs(remote.x - model.pointer.x) >= 1 || abs(remote.y - model.pointer.y) >= 1 {
                 model.move(to: remote)
-                follow(layout)
+                framing.follow()
             }
         }
     }
@@ -245,14 +232,14 @@ struct SessionView: View {
         let touches = events.filter { $0.kind == .touch }.map { event in
             Trackpad.Touch(id: event.id.hashValue, location: event.location, ended: ending || event.phase != .active)
         }
-        let actions = trackpad.update(touches, at: ProcessInfo.processInfo.systemUptime)
+        let actions = gestures.trackpad.update(touches, at: ProcessInfo.processInfo.systemUptime)
         let gain = model.remoteSize.width / max(padWidth, 1) * 0.9 * pointerSpeed
         for action in actions {
             switch action {
             case .move(let dx, let dy):
                 let boost = 1 + min(hypot(dx, dy) / 10, 2.5)
                 model.move(to: CGPoint(x: model.pointer.x + dx * gain * boost, y: model.pointer.y + dy * gain * boost))
-                follow(DisplayLayout(container: screenSize, remote: model.remoteSize, zoom: zoom, offset: offset, fill: posture == .closed))
+                model.framing.follow()
             case .click(let right):
                 model.click(at: model.pointer, button: right ? .right : .left)
             case .press:
@@ -262,26 +249,10 @@ struct SessionView: View {
             case .scroll(let dx, let dy):
                 model.scroll(dx: dx, dy: dy)
             case .zoom(let scale):
-                let layout = DisplayLayout(container: screenSize, remote: model.remoteSize, zoom: zoom, offset: offset, fill: posture == .closed)
-                zoom = min(max(layout.minimumZoom, zoom * scale), 6)
-                let zoomed = layout.with(zoom: zoom)
-                offset = zoomed.clampedOffset(offset)
-                follow(zoomed.with(offset: offset))
+                model.framing.zoom(by: scale)
+                model.framing.follow()
             }
         }
-    }
-
-    private func follow(_ layout: DisplayLayout) {
-        guard layout.displaySize.width > layout.container.width + 1 || layout.displaySize.height > layout.container.height + 1 else { return }
-        let point = layout.viewPoint(for: model.pointer)
-        let margin = min(layout.container.width, layout.container.height) * 0.2
-        var shift = CGSize.zero
-        if point.x < margin { shift.width = margin - point.x }
-        if point.x > layout.container.width - margin { shift.width = layout.container.width - margin - point.x }
-        if point.y < margin { shift.height = margin - point.y }
-        if point.y > layout.container.height - margin { shift.height = layout.container.height - margin - point.y }
-        guard shift != .zero else { return }
-        offset = layout.clampedOffset(CGSize(width: offset.width + shift.width, height: offset.height + shift.height))
     }
 
     // MARK: Toolbar
@@ -304,7 +275,7 @@ struct SessionView: View {
 
         if posture == .closed {
             ToolbarItem {
-                keysMenu
+                KeysMenu(model: model)
             }
             .visibilityPriority(.high)
         }
@@ -341,22 +312,9 @@ struct SessionView: View {
                 model.refresh()
             }
             Button("Reset Zoom", systemImage: "arrow.down.right.and.arrow.up.left") {
-                withAnimation(.snappy) {
-                    zoom = 1
-                    offset = .zero
-                }
+                model.framing.reset(animated: true)
             }
-            Menu("Clipboard", systemImage: "doc.on.clipboard") {
-                PasteButton(payloadType: String.self) { strings in
-                    guard let text = strings.first else { return }
-                    model.sendClipboard(text)
-                    model.tap(0x76, modifiers: [Keysym.command])
-                }
-                Button("Copy Mac Clipboard", systemImage: "doc.on.doc") {
-                    UIPasteboard.general.string = model.remoteClipboard
-                }
-                .disabled(model.remoteClipboard == nil)
-            }
+            ClipboardMenu(model: model)
             Menu("Mac Shortcuts", systemImage: "command") {
                 Button("Spotlight", systemImage: "magnifyingglass") {
                     model.tap(0x20, modifiers: [Keysym.command])
@@ -378,39 +336,6 @@ struct SessionView: View {
         }
     }
 
-    /// On the outer screen the keys live in the right gutter instead of a strip, leaving the trackpad room.
-    private var keysMenu: some View {
-        Menu {
-            Section("Hold for the Next Key") {
-                modifierToggleItem("Command", "command", Keysym.command)
-                modifierToggleItem("Option", "option", Keysym.option)
-                modifierToggleItem("Control", "control", Keysym.control)
-                modifierToggleItem("Shift", "shift", Keysym.shift)
-            }
-            Section {
-                Button("Escape", systemImage: "escape") { model.tap(Keysym.escape, modifiers: model.takeStickyModifiers()) }
-                Button("Tab", systemImage: "arrow.right.to.line") { model.tap(Keysym.tab, modifiers: model.takeStickyModifiers()) }
-                Button("Return", systemImage: "return") { model.tap(Keysym.returnKey, modifiers: model.takeStickyModifiers()) }
-            }
-            Section("Arrows") {
-                ControlGroup {
-                    Button("Left", systemImage: "arrow.left") { model.tap(Keysym.left, modifiers: model.takeStickyModifiers()) }
-                    Button("Up", systemImage: "arrow.up") { model.tap(Keysym.up, modifiers: model.takeStickyModifiers()) }
-                    Button("Down", systemImage: "arrow.down") { model.tap(Keysym.down, modifiers: model.takeStickyModifiers()) }
-                    Button("Right", systemImage: "arrow.right") { model.tap(Keysym.right, modifiers: model.takeStickyModifiers()) }
-                }
-            }
-        } label: {
-            Label("Keys", systemImage: model.stickyModifiers.isEmpty ? "command" : "command.circle.fill")
-        }
-    }
-
-    private func modifierToggleItem(_ title: String, _ symbol: String, _ keysym: UInt32) -> some View {
-        Toggle(isOn: $model[sticky: keysym]) {
-            Label(title, systemImage: symbol)
-        }
-    }
-
     private func close() {
         hardware.stop()
         model.close()
@@ -418,29 +343,25 @@ struct SessionView: View {
 
     // MARK: Gestures
 
-    private struct TouchTracking {
-        var start: Date
-        var startLocation: CGPoint
-        var lastTranslation: CGSize = .zero
-        var dragging = false
-        var scrollRemainder: CGSize = .zero
-    }
-
-    private func primaryGesture(_ layout: DisplayLayout) -> some Gesture {
+    private var primaryGesture: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                guard !magnifying else { return }
-                var tracking = touch ?? TouchTracking(start: .now, startLocation: value.startLocation)
+                let framing = model.framing
+                if gestures.touch == nil {
+                    gestures.touch = TouchTracking(start: .now, cancelled: gestures.pinching)
+                    if mode == .pan { framing.beginGesture() }
+                }
+                guard var tracking = gestures.touch, !tracking.cancelled else { return }
                 switch mode {
                 case .control:
                     let moved = hypot(value.translation.width, value.translation.height)
                     if !tracking.dragging, moved > 8 {
                         tracking.dragging = true
-                        model.press(at: layout.remotePoint(for: value.startLocation))
+                        model.press(at: framing.layout.remotePoint(for: value.startLocation))
                     }
                     if tracking.dragging {
-                        model.move(to: layout.remotePoint(for: value.location))
-                        follow(layout)
+                        model.move(to: framing.layout.remotePoint(for: value.location))
+                        framing.follow()
                     }
                 case .scroll:
                     let delta = CGSize(
@@ -457,51 +378,52 @@ struct SessionView: View {
                         height: delta.height - CGFloat(ticksY) * step
                     )
                 case .pan:
-                    let base = offsetAtGestureStart ?? offset
-                    offsetAtGestureStart = base
-                    offset = layout.clampedOffset(CGSize(
-                        width: base.width + value.translation.width,
-                        height: base.height + value.translation.height
-                    ))
+                    framing.pan(by: value.translation)
                 }
                 tracking.lastTranslation = value.translation
-                touch = tracking
+                gestures.touch = tracking
             }
             .onEnded { value in
-                defer {
-                    touch = nil
-                    offsetAtGestureStart = nil
-                }
-                guard let tracking = touch, !magnifying, mode == .control else { return }
-                let point = layout.remotePoint(for: value.location)
-                if tracking.dragging {
-                    model.release(at: point)
-                } else if Date.now.timeIntervalSince(tracking.start) > 0.5 {
-                    model.click(at: point, button: .right)
-                } else {
-                    model.click(at: point)
+                defer { gestures.touch = nil }
+                guard let tracking = gestures.touch, !tracking.cancelled else { return }
+                switch mode {
+                case .control:
+                    let point = model.framing.layout.remotePoint(for: value.location)
+                    if tracking.dragging {
+                        model.release(at: point)
+                    } else if Date.now.timeIntervalSince(tracking.start) > 0.5 {
+                        model.click(at: point, button: .right)
+                    } else {
+                        model.click(at: point)
+                    }
+                case .scroll:
+                    break
+                case .pan:
+                    model.framing.endGesture(velocity: value.velocity)
                 }
             }
     }
 
-    private func magnifyGesture(_ layout: DisplayLayout) -> some Gesture {
+    /// Pinch zooms around the fingers in every mode. A pinch takes over the touch it started from: a drag in progress
+    /// is let go, and nothing clicks when the fingers lift.
+    private var magnifyGesture: some Gesture {
         MagnifyGesture()
             .onChanged { value in
-                if !magnifying, let tracking = touch, tracking.dragging {
-                    model.release(at: model.pointer)
+                let framing = model.framing
+                if !gestures.pinching {
+                    gestures.pinching = true
+                    if let tracking = gestures.touch, tracking.dragging, mode == .control {
+                        model.release(at: model.pointer)
+                    }
+                    gestures.touch?.cancelled = true
+                    framing.beginGesture()
                 }
-                magnifying = true
-                let base = zoomAtGestureStart ?? zoom
-                zoomAtGestureStart = base
-                zoom = min(max(layout.minimumZoom, base * value.magnification), 6)
-                offset = layout.with(zoom: zoom).clampedOffset(offset)
+                framing.pinch(magnification: value.magnification, anchor: value.startLocation)
             }
-            .onEnded { _ in
-                zoomAtGestureStart = nil
-                Task {
-                    try? await Task.sleep(for: .milliseconds(150))
-                    magnifying = false
-                }
+            .onEnded { value in
+                gestures.pinching = false
+                gestures.touch?.cancelled = true
+                model.framing.endGesture(zoomVelocity: value.velocity / max(value.magnification, 0.01))
             }
     }
 
@@ -562,98 +484,106 @@ struct SessionView: View {
     }
 }
 
-/// Maps between view coordinates and remote framebuffer pixels for an aspect-fit, zoomed, panned display.
-struct DisplayLayout {
-    let container: CGSize
-    let remote: CGSize
-    let zoom: CGFloat
-    let offset: CGSize
-    var fill = false
+/// The connecting spinner. It reads the session's stage itself, so stage updates redraw only this overlay.
+private struct ConnectingOverlay: View {
+    let model: SessionModel
 
-    var fitScale: CGFloat {
-        guard remote.width > 0, remote.height > 0 else { return 1 }
-        let x = container.width / remote.width, y = container.height / remote.height
-        return fill ? max(x, y) : min(x, y)
-    }
-
-    var scale: CGFloat { fitScale * zoom }
-
-    /// Zooming out stops when the whole remote screen fits; in fill mode that is below 1.
-    var minimumZoom: CGFloat {
-        guard fill, remote.width > 0, remote.height > 0 else { return 1 }
-        let x = container.width / remote.width, y = container.height / remote.height
-        return min(x, y) / max(x, y)
-    }
-
-    func with(offset: CGSize) -> DisplayLayout {
-        DisplayLayout(container: container, remote: remote, zoom: zoom, offset: offset, fill: fill)
-    }
-
-    var displaySize: CGSize { CGSize(width: remote.width * scale, height: remote.height * scale) }
-
-    var center: CGPoint {
-        CGPoint(x: container.width / 2 + offset.width, y: container.height / 2 + offset.height)
-    }
-
-    var origin: CGPoint {
-        CGPoint(x: center.x - displaySize.width / 2, y: center.y - displaySize.height / 2)
-    }
-
-    func remotePoint(for viewPoint: CGPoint) -> CGPoint {
-        CGPoint(x: (viewPoint.x - origin.x) / scale, y: (viewPoint.y - origin.y) / scale)
-    }
-
-    func viewPoint(for remotePoint: CGPoint) -> CGPoint {
-        CGPoint(x: origin.x + remotePoint.x * scale, y: origin.y + remotePoint.y * scale)
-    }
-
-    func with(zoom: CGFloat) -> DisplayLayout {
-        DisplayLayout(container: container, remote: remote, zoom: zoom, offset: offset, fill: fill)
-    }
-
-    func clampedOffset(_ proposed: CGSize) -> CGSize {
-        let maxX = max(0, (displaySize.width - container.width) / 2)
-        let maxY = max(0, (displaySize.height - container.height) / 2)
-        return CGSize(width: min(max(-maxX, proposed.width), maxX), height: min(max(-maxY, proposed.height), maxY))
+    var body: some View {
+        if model.phase == .connecting || model.phase == .reconnecting {
+            ProgressView(model.phase == .reconnecting ? "Reconnecting…" : model.stage)
+                .padding()
+                .background(.black.opacity(0.6), in: .rect(cornerRadius: 14))
+                .tint(.white)
+                .foregroundStyle(.white)
+        }
     }
 }
 
-/// The live Mac screen and its cursor. It reads the per-tile revision and the pointer itself, so a new tile or a
-/// pointer move redraws only this view, not the session's gestures and overlays.
+/// Paste to and copy from the Mac. It reads the Mac's clipboard itself, so a copy on the Mac redraws only this menu.
+private struct ClipboardMenu: View {
+    let model: SessionModel
+
+    var body: some View {
+        Menu("Clipboard", systemImage: "doc.on.clipboard") {
+            PasteButton(payloadType: String.self) { strings in
+                guard let text = strings.first else { return }
+                model.sendClipboard(text)
+                model.tap(0x76, modifiers: [Keysym.command])
+            }
+            Button("Copy Mac Clipboard", systemImage: "doc.on.doc") {
+                UIPasteboard.general.string = model.remoteClipboard
+            }
+            .disabled(model.remoteClipboard == nil)
+        }
+    }
+}
+
+/// On the outer screen the keys live in the right gutter instead of a strip, leaving the trackpad room. It reads the
+/// held modifiers itself, so latching one redraws only this menu.
+private struct KeysMenu: View {
+    @Bindable var model: SessionModel
+
+    var body: some View {
+        Menu {
+            Section("Hold for the Next Key") {
+                toggle("Command", "command", Keysym.command)
+                toggle("Option", "option", Keysym.option)
+                toggle("Control", "control", Keysym.control)
+                toggle("Shift", "shift", Keysym.shift)
+            }
+            Section {
+                Button("Escape", systemImage: "escape") { model.tap(Keysym.escape, modifiers: model.takeStickyModifiers()) }
+                Button("Tab", systemImage: "arrow.right.to.line") { model.tap(Keysym.tab, modifiers: model.takeStickyModifiers()) }
+                Button("Return", systemImage: "return") { model.tap(Keysym.returnKey, modifiers: model.takeStickyModifiers()) }
+            }
+            Section("Arrows") {
+                ControlGroup {
+                    Button("Left", systemImage: "arrow.left") { model.tap(Keysym.left, modifiers: model.takeStickyModifiers()) }
+                    Button("Up", systemImage: "arrow.up") { model.tap(Keysym.up, modifiers: model.takeStickyModifiers()) }
+                    Button("Down", systemImage: "arrow.down") { model.tap(Keysym.down, modifiers: model.takeStickyModifiers()) }
+                    Button("Right", systemImage: "arrow.right") { model.tap(Keysym.right, modifiers: model.takeStickyModifiers()) }
+                }
+            }
+        } label: {
+            Label("Keys", systemImage: model.stickyModifiers.isEmpty ? "command" : "command.circle.fill")
+        }
+    }
+
+    private func toggle(_ title: String, _ symbol: String, _ keysym: UInt32) -> some View {
+        Toggle(isOn: $model[sticky: keysym]) {
+            Label(title, systemImage: symbol)
+        }
+    }
+}
+
+/// The live Mac screen and its cursor. New tiles, pointer moves and gestures reach the Metal surface directly, so
+/// this view only updates when the session starts or stops showing a picture.
 private struct RemoteScreen: View {
     let model: SessionModel
-    let layout: DisplayLayout
 
     var body: some View {
         if let display = model.display, model.hasFrame {
             PictureInPictureLayer(pip: model.pictureInPicture)
-            MetalSurface(display: display, placement: placement, revision: model.revision)
-            if model.cursor == nil {
-                Circle()
-                    .strokeBorder(.white, lineWidth: 1.5)
-                    .background(Circle().fill(.black.opacity(0.4)))
-                    .frame(width: 12, height: 12)
-                    .position(layout.viewPoint(for: model.pointer))
-                    .allowsHitTesting(false)
-            }
+            MetalSurface(display: display, viewport: model.framing)
         }
     }
+}
 
-    private var placement: RemoteDisplay.Placement {
-        let screen = CGRect(origin: layout.origin, size: layout.displaySize)
-        var cursorRect: CGRect?
-        if let cursor = model.cursor {
-            let scale = max(layout.scale, 0.5)
-            let tip = layout.viewPoint(for: model.pointer)
-            cursorRect = CGRect(
-                x: tip.x - cursor.hotspot.x * scale,
-                y: tip.y - cursor.hotspot.y * scale,
-                width: CGFloat(cursor.width) * scale,
-                height: CGFloat(cursor.height) * scale
-            )
-        }
-        return RemoteDisplay.Placement(screen: screen, cursor: cursorRect, nearest: layout.zoom > 1.5)
-    }
+/// Per-touch bookkeeping for the session's gestures. A plain reference, not observed state: it changes on every touch
+/// sample, and nothing on screen reads it.
+private final class GestureScratch {
+    var touch: TouchTracking?
+    var pinching = false
+    var trackpad = Trackpad()
+    var wheel = ScrollAccumulator()
+}
+
+private struct TouchTracking {
+    var start: Date
+    var lastTranslation: CGSize = .zero
+    var dragging = false
+    var scrollRemainder: CGSize = .zero
+    var cancelled = false
 }
 
 /// A sticky modifier key. It reads the held modifiers itself, so it stays current inside the keyboard's
@@ -862,14 +792,15 @@ private struct PictureInPictureLayer: UIViewRepresentable {
 /// Haptics and reactions to posture, scene and resize changes, kept apart so the body type-checks quickly.
 private struct SessionFeedback: ViewModifier {
     let view: SessionView
+    @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
-        view.reactions(content)
+        view.reactions(content, scenePhase: scenePhase)
     }
 }
 
 extension SessionView {
-    fileprivate func reactions(_ content: some View) -> some View {
+    fileprivate func reactions(_ content: some View, scenePhase: ScenePhase) -> some View {
         content
             .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: model.clickCount) { _, _ in haptics }
             .sensoryFeedback(.selection, trigger: model.wantsHighPerformance) { _, _ in haptics }
@@ -882,8 +813,7 @@ extension SessionView {
                 }
             }
             .onChange(of: posture) {
-                zoom = 1
-                offset = .zero
+                model.framing.reset(animated: false)
                 if isDisplayMode {
                     model.matchDesktop(aspect: fillSize.width / max(fillSize.height, 1))
                 } else {
@@ -891,6 +821,7 @@ extension SessionView {
                 }
             }
             .onChange(of: scenePhase) {
+                if scenePhase != .active { hardware.releaseHeldKeys() }
                 model.sceneChanged(scenePhase)
             }
             .onChange(of: model.canResize) {

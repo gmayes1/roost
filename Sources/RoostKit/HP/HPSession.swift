@@ -3,11 +3,18 @@ import CoreVideo
 import Foundation
 import os
 
+/// One decoder batch. Each tile's top edge is at `tile * height` on the canvas. When the session was given a display,
+/// the batch has already been queued on it.
+public struct HPPictureBatch: Sendable {
+    public let frames: [HPDecodedFrame]
+    public let canvasWidth: Int
+    public let canvasHeight: Int
+}
+
 /// Something the High Performance session reports to its owner.
 public enum HPEvent: Sendable {
     case connected(name: String, canvasWidth: Int, canvasHeight: Int)
     case canvas(width: Int, height: Int)
-    case tile(HPDecodedFrame, row: Int, canvasWidth: Int, canvasHeight: Int)
     case cursor(HPCursorImage)
     case clipboard(String)
     case audio([UInt8])
@@ -34,8 +41,13 @@ public enum HPSessionError: Error, LocalizedError, Sendable {
 
 /// Apple High Performance Screen Sharing client session (clean-room spec, Appendix B).
 public actor HPSession {
+    /// Connection, canvas, cursor, clipboard and audio events. None may be dropped, so the stream never discards.
     public nonisolated let events: AsyncStream<HPEvent>
     private let continuation: AsyncStream<HPEvent>.Continuation
+    /// Decoded pictures for the owner's own use (Picture in Picture, the frame counter). Only the newest two wait, so
+    /// a stalled reader never holds decoder buffers or delays the events above.
+    public nonisolated let pictures: AsyncStream<HPPictureBatch>
+    private let pictureSink: AsyncStream<HPPictureBatch>.Continuation
 
     private let host: String
     private let port: UInt16
@@ -83,7 +95,11 @@ public actor HPSession {
     private var stopped = false
     private var requestedDisplay: (width: Int, height: Int, scale: Double)
 
-    public init(host: String, port: UInt16 = 5900, credentials: RFBCredentials, logicalWidth: Int, logicalHeight: Int, scale: Double) throws {
+    private let display: RemoteDisplay?
+
+    /// With a `display`, decoded tiles go to it straight from the decoder, without waiting on the main actor.
+    public init(host: String, port: UInt16 = 5900, credentials: RFBCredentials, logicalWidth: Int, logicalHeight: Int, scale: Double, display: RemoteDisplay? = nil) throws {
+        self.display = display
         self.host = host
         self.port = port
         self.credentials = credentials
@@ -95,7 +111,8 @@ public actor HPSession {
         audioKeepalive = try HPSRTPSender(masterBlob: audioViewerKey, ssrc: audioSSRC, payloadType: 101, timestampIncrement: 480)
         rtcpSender = try HPSRTCPSender(masterBlob: videoViewerKey)
         requestedDisplay = (logicalWidth, logicalHeight, scale)
-        (events, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(64))
+        (events, continuation) = AsyncStream.makeStream(bufferingPolicy: .unbounded)
+        (pictures, pictureSink) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(2))
     }
 
     private static let logger = Logger(subsystem: "com.maderastudios.roost", category: "hp")
@@ -160,6 +177,7 @@ public actor HPSession {
         await shutdown()
         continuation.yield(.disconnected(nil))
         continuation.finish()
+        pictureSink.finish()
     }
 
     private func shutdown() async {
@@ -177,6 +195,7 @@ public actor HPSession {
         await shutdown()
         continuation.yield(.disconnected(reason))
         continuation.finish()
+        pictureSink.finish()
     }
 
     // MARK: Handshake
@@ -463,24 +482,28 @@ public actor HPSession {
             requestKeyframe(tiles: [loss.tile], reason: .incompleteUnit, now: now)
         }
         guard !batch.units.isEmpty else { return }
+        var frames: [HPDecodedFrame] = []
         for output in decoder.submit(batch.units) {
             switch output {
-            case .frame(let frame): deliver(frame)
+            case .frame(let frame): frames.append(frame)
             case .problem(let problem): decoderProblem(problem)
             }
         }
+        deliver(frames)
     }
 
-    private func deliver(_ frame: HPDecodedFrame) {
+    private func deliver(_ frames: [HPDecodedFrame]) {
+        guard !frames.isEmpty else { return }
         let now = Self.now()
         lastPicture = now
         if !loggedFirstFrame {
             loggedFirstFrame = true
-            trace("first decoded tile \(frame.tile) height \(frame.height)")
+            trace("first decoded tile \(frames[0].tile) height \(frames[0].height)")
         }
         tracker.noteDecodedFrame(at: now)
         guard canvas.width > 0 else { return }
-        continuation.yield(.tile(frame, row: frame.tile * frame.height, canvasWidth: canvas.width, canvasHeight: canvas.height))
+        display?.drawTiles(frames.map { RemoteDisplay.Tile(pixelBuffer: $0.pixelBuffer, row: $0.tile * $0.height) }, canvasWidth: canvas.width, canvasHeight: canvas.height)
+        pictureSink.yield(HPPictureBatch(frames: frames, canvasWidth: canvas.width, canvasHeight: canvas.height))
     }
 
     private func decoderProblem(_ problem: HPDecoderProblem) {

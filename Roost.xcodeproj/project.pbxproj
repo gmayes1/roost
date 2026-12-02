@@ -17,6 +17,7 @@
 		7A587D04F7DF6175337F8025 /* KeyInputField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0562BA0FA3E1D78709AFAD47 /* KeyInputField.swift */; };
 		8EA9093A02AF0BAD00B71E38 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 82525641BE191DC665B63090 /* AppIcon.icon */; };
 		97E40A2D60ECC927421726E4 /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39FB08EB879884DE3EE39E1E /* Preferences.swift */; };
+		9EF50CF72CDDCD5AF51D2586 /* Viewport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03E5CB659E1F6EC3ABFF0357 /* Viewport.swift */; };
 		9FE9C0D412100861FA761499 /* HostListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B2B427DAFB357B36DB2AB12 /* HostListView.swift */; };
 		A047F4B0DAFDA652995BEFB1 /* HostResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 148AD436DDFCB70E4FB7FDD4 /* HostResolverTests.swift */; };
 		B4A42E07BB81E302704CD78B /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD8C8883737555E2DE7B6C79 /* Keychain.swift */; };
@@ -42,6 +43,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		03E5CB659E1F6EC3ABFF0357 /* Viewport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Viewport.swift; sourceTree = "<group>"; };
 		0562BA0FA3E1D78709AFAD47 /* KeyInputField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyInputField.swift; sourceTree = "<group>"; };
 		071563A61EB0057304157182 /* HardwareInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareInput.swift; sourceTree = "<group>"; };
 		148AD436DDFCB70E4FB7FDD4 /* HostResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostResolverTests.swift; sourceTree = "<group>"; };
@@ -148,6 +150,7 @@
 				8E16D942B855407815C7BE3D /* SessionModel.swift */,
 				5EFD96BFCE26D89E2F5292BD /* SessionView.swift */,
 				1A2981E0FB062F167D036E5D /* SettingsView.swift */,
+				03E5CB659E1F6EC3ABFF0357 /* Viewport.swift */,
 			);
 			name = Roost;
 			path = App/Roost;
@@ -287,6 +290,7 @@
 				FDE03A188A4337362D842396 /* SessionModel.swift in Sources */,
 				0C13DD809C01925F7E8655EE /* SessionView.swift in Sources */,
 				EAC656B77B2287B0B1332760 /* SettingsView.swift in Sources */,
+				9EF50CF72CDDCD5AF51D2586 /* Viewport.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

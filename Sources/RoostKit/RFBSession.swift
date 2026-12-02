@@ -104,9 +104,13 @@ public actor RFBSession {
     private var buttons: UInt8 = 0
     private var needsFullUpload = true
     private var loop: Task<Void, Never>?
+    private let display: RemoteDisplay?
 
-    /// - Parameter originalSize: the screen size to restore on `stop()`, when an earlier session already resized it.
-    public init(host: String, port: UInt16, credentials: RFBCredentials, originalSize: (width: Int, height: Int)? = nil) {
+    /// - Parameters:
+    ///   - originalSize: the screen size to restore on `stop()`, when an earlier session already resized it.
+    ///   - display: receives each update here, off the main actor, before the `.update` event is sent.
+    public init(host: String, port: UInt16, credentials: RFBCredentials, originalSize: (width: Int, height: Int)? = nil, display: RemoteDisplay? = nil) {
+        self.display = display
         transport = Transport(host: host, port: port)
         self.credentials = credentials
         self.originalSize = originalSize.map { ($0.width, $0.height) }
@@ -312,15 +316,20 @@ public actor RFBSession {
         if needsFullUpload, resized || !changed.isEmpty {
             needsFullUpload = false
             let all = DirtyRect(x: 0, y: 0, width: width, height: height, pixels: framebuffer.pixels)
-            continuation.yield(.update(FrameUpdate(width: width, height: height, rects: [all])))
+            send(FrameUpdate(width: width, height: height, rects: [all]))
         } else if !changed.isEmpty {
             let rects = changed.compactMap { rect -> DirtyRect? in
                 guard let (x, y, w, h) = framebuffer.clamp(x: rect.0, y: rect.1, w: rect.2, h: rect.3) else { return nil }
                 return DirtyRect(x: x, y: y, width: w, height: h, pixels: framebuffer.region(x: x, y: y, w: w, h: h))
             }
-            continuation.yield(.update(FrameUpdate(width: width, height: height, rects: rects)))
+            send(FrameUpdate(width: width, height: height, rects: rects))
         }
         return resized
+    }
+
+    private func send(_ update: FrameUpdate) {
+        display?.apply(update)
+        continuation.yield(.update(update))
     }
 
     static func cursor(pixels: [UInt8], mask: [UInt8], w: Int, h: Int, hotspot: CGPoint) -> RemoteCursor? {

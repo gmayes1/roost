@@ -103,15 +103,22 @@ final class SessionModel: Identifiable {
     let title: String
     private(set) var phase: Phase = .connecting
     private(set) var hasFrame = false
-    private(set) var cursor: RemoteCursor?
-    private(set) var revision = 0
+    /// The remote cursor image, or `nil` while the Mac hasn't sent one and a dot stands in.
+    @ObservationIgnored private(set) var cursor: RemoteCursor?
     @ObservationIgnored let display: RemoteDisplay?
-    private(set) var remoteSize = CGSize(width: 1, height: 1)
+    /// Zoom, pan and pointer as the screen draws them. Kept out of observation: they change every frame of a gesture
+    /// and the render thread reads them directly.
+    @ObservationIgnored let framing = Viewport()
+    private(set) var remoteSize = CGSize(width: 1, height: 1) {
+        didSet { framing.setRemote(remoteSize) }
+    }
     private(set) var remoteName = ""
     private(set) var remoteClipboard: String?
     private(set) var canResize = false
     @ObservationIgnored private var originalSize: CGSize?
-    var pointer = CGPoint.zero
+    @ObservationIgnored var pointer = CGPoint.zero {
+        didSet { framing.setPointer(pointer) }
+    }
     var error: SessionError?
 
     @ObservationIgnored private let address: String
@@ -166,6 +173,7 @@ final class SessionModel: Identifiable {
         self.username = username
         self.password = password
         display = try? RemoteDisplay()
+        display?.setCursor(.dot)
         pictureInPicture.onStart = { [weak self] in self?.refresh() }
     }
 
@@ -206,9 +214,11 @@ final class SessionModel: Identifiable {
         }
     }
 
+    /// The latched modifiers, cleared. Assigning only when some were held keeps an empty strip from notifying.
     func takeStickyModifiers() -> [UInt32] {
-        defer { stickyModifiers.removeAll() }
-        return stickyModifiers
+        let held = stickyModifiers
+        if !held.isEmpty { stickyModifiers = [] }
+        return held
     }
 
     /// Whether a modifier is held for the next key, as a bindable projection for toggles.
@@ -262,14 +272,17 @@ final class SessionModel: Identifiable {
         let session = RFBSession(
             host: dialAddress, port: port,
             credentials: RFBCredentials(username: username, password: password),
-            originalSize: restore
+            originalSize: restore,
+            display: display
         )
         self.session = .vnc(session)
         listener = Task { [weak self] in
             do {
                 try await session.start()
+            } catch is CancellationError {
+                return
             } catch {
-                guard let self else { return }
+                guard let self, !Task.isCancelled, !self.userClosed else { return }
                 if isNetworkUnavailable(error) {
                     self.waitForNetwork(error.localizedDescription)
                 } else {
@@ -293,7 +306,8 @@ final class SessionModel: Identifiable {
             session = try HPSession(
                 host: dialAddress, port: port,
                 credentials: RFBCredentials(username: username, password: password),
-                logicalWidth: logical.width, logicalHeight: logical.height, scale: 2
+                logicalWidth: logical.width, logicalHeight: logical.height, scale: 2,
+                display: display
             )
         } catch {
             fallBackToVNC(error.localizedDescription)
@@ -308,11 +322,14 @@ final class SessionModel: Identifiable {
         listener = Task { [weak self] in
             do {
                 try await session.start()
+            } catch is CancellationError {
+                return
             } catch HPSessionError.loginFailed {
+                guard !Task.isCancelled else { return }
                 self?.connectionLost(HPSessionError.loginFailed.localizedDescription)
                 return
             } catch {
-                guard let self else { return }
+                guard let self, !Task.isCancelled, !self.userClosed else { return }
                 if isNetworkUnavailable(error) {
                     self.waitForNetwork(error.localizedDescription)
                 } else if self.everConnected {
@@ -322,10 +339,26 @@ final class SessionModel: Identifiable {
                 }
                 return
             }
-            for await event in session.events {
-                guard let self else { return }
-                self.handle(event)
+            await self?.listen(to: session)
+        }
+    }
+
+    /// Whether `session` is still the one on screen. A batch or event already in flight when the user switched modes
+    /// belongs to the old session and is dropped.
+    private func isCurrent(_ session: HPSession) -> Bool {
+        guard case .hp(let current) = self.session else { return false }
+        return current === session
+    }
+
+    /// Handles the session's events and, alongside, its decoded pictures, until the events end. The pictures stream
+    /// is then cancelled so the group doesn't wait on it.
+    private func listen(to session: HPSession) async {
+        await withDiscardingTaskGroup { group in
+            group.addTask { [weak self] in
+                for await batch in session.pictures { await self?.show(batch, from: session) }
             }
+            for await event in session.events where isCurrent(session) { handle(event) }
+            group.cancelAll()
         }
     }
 
@@ -348,6 +381,7 @@ final class SessionModel: Identifiable {
     }
 
     private func fallBackToVNC(_ reason: String) {
+        guard !userClosed else { return }
         fallbackReason = reason
         useHighPerformance = false
         session = nil
@@ -494,15 +528,12 @@ final class SessionModel: Identifiable {
             phase = .connected
         case .update(let update):
             frameCount += 1
-            display?.apply(update)
             pictureInPicture.apply(update)
-            remoteSize = CGSize(width: update.width, height: update.height)
-            hasFrame = true
-            revision += 1
+            let size = CGSize(width: update.width, height: update.height)
+            if remoteSize != size { remoteSize = size }
+            if !hasFrame { hasFrame = true }
         case .cursor(let cursor):
-            display?.setCursor(cursor)
-            self.cursor = cursor
-            revision += 1
+            showCursor(cursor)
         case .clipboard(let text):
             remoteClipboard = text
             if Preferences.bool(Preferences.syncClipboard) { UIPasteboard.general.string = text }
@@ -525,19 +556,8 @@ final class SessionModel: Identifiable {
         case .canvas(let width, let height):
             if !everConnected || pointer == .zero { pointer = CGPoint(x: width / 2, y: height / 2) }
             remoteSize = CGSize(width: width, height: height)
-        case .tile(let frame, let row, let canvasWidth, let canvasHeight):
-            if row == 0 { frameCount += 1 }
-            frame.pixelBuffer.withUnsafeBuffer { pixelBuffer in
-                pictureInPicture.tile(pixelBuffer, row: row, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
-                display?.drawTile(pixelBuffer, row: row, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
-            }
-            hasFrame = true
-            revision += 1
         case .cursor(let image):
-            let shape = RemoteCursor(width: image.width, height: image.height, pixels: image.bgra, hotspot: CGPoint(x: image.hotspotX, y: image.hotspotY))
-            display?.setCursor(shape)
-            cursor = shape
-            revision += 1
+            showCursor(RemoteCursor(width: image.width, height: image.height, pixels: image.bgra, hotspot: CGPoint(x: image.hotspotX, y: image.hotspotY)))
         case .clipboard(let text):
             remoteClipboard = text
             if Preferences.bool(Preferences.syncClipboard) { UIPasteboard.general.string = text }
@@ -567,6 +587,25 @@ final class SessionModel: Identifiable {
             }
             draining = false
         }
+    }
+
+    /// Counts a decoded picture and feeds Picture in Picture. The display already has it.
+    private func show(_ batch: HPPictureBatch, from session: HPSession) {
+        guard isCurrent(session) else { return }
+        for frame in batch.frames {
+            if frame.tile == 0 { frameCount += 1 }
+            frame.pixelBuffer.withUnsafeBuffer { pixelBuffer in
+                pictureInPicture.tile(pixelBuffer, row: frame.tile * frame.height, canvasWidth: batch.canvasWidth, canvasHeight: batch.canvasHeight)
+            }
+        }
+        if !hasFrame { hasFrame = true }
+    }
+
+    /// Shows the Mac's cursor image, or the stand-in dot when it has none.
+    private func showCursor(_ shape: RemoteCursor?) {
+        display?.setCursor(shape ?? .dot)
+        cursor = shape
+        framing.setCursor(shape.map { Viewport.CursorShape(size: CGSize(width: $0.width, height: $0.height), hotspot: $0.hotspot) })
     }
 
     func clamp(_ point: CGPoint) -> CGPoint {
@@ -639,4 +678,31 @@ final class SessionModel: Identifiable {
     func sendClipboard(_ text: String) {
         send { await $0.sendClipboard(text) }
     }
+}
+
+extension RemoteCursor {
+    /// A ring that marks the pointer until the Mac sends its cursor: white edge, dark centre, drawn at 3× for a
+    /// 12-point dot.
+    static let dot: RemoteCursor = {
+        let size = 36
+        var pixels = [UInt8](repeating: 0, count: size * size * 4)
+        let centre = Double(size) / 2, outer = centre - 0.5, edge = 4.5
+        for y in 0..<size {
+            for x in 0..<size {
+                let d = ((Double(x) + 0.5 - centre) * (Double(x) + 0.5 - centre) + (Double(y) + 0.5 - centre) * (Double(y) + 0.5 - centre)).squareRoot()
+                let coverage = min(max(outer - d + 0.5, 0), 1)
+                guard coverage > 0 else { continue }
+                let ring = min(max(d - (outer - edge) + 0.5, 0), 1)
+                let alpha = coverage * (0.4 + 0.6 * ring)
+                let white = ring * coverage
+                let i = (y * size + x) * 4
+                let value = UInt8((white * 255).rounded())
+                pixels[i] = value
+                pixels[i + 1] = value
+                pixels[i + 2] = value
+                pixels[i + 3] = UInt8((alpha * 255).rounded())
+            }
+        }
+        return RemoteCursor(width: size, height: size, pixels: pixels, hotspot: CGPoint(x: centre, y: centre))
+    }()
 }
