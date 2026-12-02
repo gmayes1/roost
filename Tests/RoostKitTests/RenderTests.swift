@@ -132,6 +132,19 @@ import Testing
         #expect(px(out, 32, 16, 9) == [0, 0, 200])
     }
 
+    /// Every queued change calls the wake handler. Reading it must cost the same on the 100,000th call as on the
+    /// first: a handler that grows a thunk per read overflows a cooperative thread's stack long before this ends.
+    @Test func `Wake handler stays constant cost over many changes`() async throws {
+        let display = try RemoteDisplay()
+        let owner = NSObject()
+        let wakes = Mutex(0)
+        display.onChange(owner: owner) { wakes.withLock { $0 += 1 } }
+        await Task.detached {
+            for _ in 0..<100_000 { display.setCursor(nil) }
+        }.value
+        #expect(wakes.withLock { $0 } == 100_000)
+    }
+
     @Test func `Large screen like the Mac Studio`() throws {
         let display = try RemoteDisplay()
         display.apply(FrameUpdate(width: 4096, height: 2304, rects: [DirtyRect(x: 0, y: 0, width: 4096, height: 2304, pixels: solid(4096, 2304, bgr: (10, 20, 200)))]))

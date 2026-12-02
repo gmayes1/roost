@@ -143,7 +143,7 @@ nonisolated final class Viewport: Sendable {
     }
 
     private let state = Mutex(State())
-    private let changed = Mutex<(owner: ObjectIdentifier, handler: @Sendable () -> Void)?>(nil)
+    private let changed = Mutex<ChangeHandler?>(nil)
 
     /// The spring that carries the screen home after a fling or an overscroll; slightly lively, because a finger
     /// threw it.
@@ -154,17 +154,18 @@ nonisolated final class Viewport: Sendable {
     /// Calls `handler` after every change, from the thread that made it. The display surface sets it to wake its link.
     /// A new owner replaces the last one.
     func onChange(owner: AnyObject, _ handler: @escaping @Sendable () -> Void) {
-        changed.withLock { $0 = (ObjectIdentifier(owner), handler) }
+        let box = ChangeHandler(owner: owner, call: handler)
+        changed.withLock { $0 = box }
     }
 
     /// Removes the handler, but only if `owner` still holds it.
     func removeOnChange(owner: AnyObject) {
-        changed.withLock { if $0?.owner == ObjectIdentifier(owner) { $0 = nil } }
+        changed.withLock { if $0?.isOwned(by: owner) == true { $0 = nil } }
     }
 
     private func update<R>(_ body: (inout State) -> R) -> R {
         let result = state.withLock { body(&$0) }
-        changed.withLock { $0?.handler }?()
+        changed.withLock { $0 }?.call()
         return result
     }
 

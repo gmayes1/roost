@@ -317,6 +317,8 @@ public actor HPSession {
     }
 
     private func send(_ message: [UInt8]) async throws {
+        let signpost = roostSignposter.beginInterval("Control write")
+        defer { roostSignposter.endInterval("Control write", signpost) }
         guard var sealer else { throw HPSessionError.protocolError("record layer not ready") }
         let record = try sealer.seal(message)
         self.sealer = sealer
@@ -477,13 +479,17 @@ public actor HPSession {
 
     private func drainAssembler(now: Double) {
         let batch = assembler.collect(now: now)
+        if !batch.units.isEmpty { roostSignposter.emitEvent("Units ready", "\(batch.units.count)") }
         for loss in batch.losses {
             if loss.tile == 0 { decoder.noteGap() }
             requestKeyframe(tiles: [loss.tile], reason: .incompleteUnit, now: now)
         }
         guard !batch.units.isEmpty else { return }
         var frames: [HPDecodedFrame] = []
-        for output in decoder.submit(batch.units) {
+        let decode = roostSignposter.beginInterval("Decode", "\(batch.units.count) units")
+        let outputs = decoder.submit(batch.units)
+        roostSignposter.endInterval("Decode", decode)
+        for output in outputs {
             switch output {
             case .frame(let frame): frames.append(frame)
             case .problem(let problem): decoderProblem(problem)
@@ -494,6 +500,7 @@ public actor HPSession {
 
     private func deliver(_ frames: [HPDecodedFrame]) {
         guard !frames.isEmpty else { return }
+        roostSignposter.emitEvent("Decoded", "\(frames.count) tiles")
         let now = Self.now()
         lastPicture = now
         if !loggedFirstFrame {

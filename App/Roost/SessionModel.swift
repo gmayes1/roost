@@ -577,7 +577,11 @@ final class SessionModel: Identifiable {
     // MARK: Input, delivered in order
 
     private func send(_ action: @escaping @Sendable (Backend) async -> Void) {
-        inputQueue.append(action)
+        let queued = roostSignposter.beginInterval("Input", id: roostSignposter.makeSignpostID(), "depth \(self.inputQueue.count)")
+        inputQueue.append { backend in
+            await action(backend)
+            roostSignposter.endInterval("Input", queued)
+        }
         guard !draining, let session else { return }
         draining = true
         Task {

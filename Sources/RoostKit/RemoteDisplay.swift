@@ -77,7 +77,7 @@ public final class RemoteDisplay: Sendable {
     public let device: MTLDevice
     private let inbox = Mutex(Inbox())
     private let renderer: Mutex<Renderer>
-    private let changed = Mutex<(owner: ObjectIdentifier, handler: @Sendable () -> Void)?>(nil)
+    private let changed = Mutex<ChangeHandler?>(nil)
 
     private static let stagingChunk = 8 << 20
     private static let stagingFlushThreshold = 64 << 20
@@ -95,12 +95,13 @@ public final class RemoteDisplay: Sendable {
     /// Calls `handler` after every queued change, from the thread that queued it; a display link sets it to wake.
     /// There is one handler: a new owner replaces the last one.
     public func onChange(owner: AnyObject, _ handler: @escaping @Sendable () -> Void) {
-        changed.withLock { $0 = (ObjectIdentifier(owner), handler) }
+        let box = ChangeHandler(owner: owner, call: handler)
+        changed.withLock { $0 = box }
     }
 
     /// Removes the handler, but only if `owner` still holds it, so a view going away can't silence the one replacing it.
     public func removeOnChange(owner: AnyObject) {
-        changed.withLock { if $0?.owner == ObjectIdentifier(owner) { $0 = nil } }
+        changed.withLock { if $0?.isOwned(by: owner) == true { $0 = nil } }
     }
 
     public func attach(_ layer: CAMetalLayer) {
@@ -167,7 +168,7 @@ public final class RemoteDisplay: Sendable {
     }
 
     private func notify() {
-        changed.withLock { $0?.handler }?()
+        changed.withLock { $0 }?.call()
     }
 
     /// A new canvas size drops work queued for the old one; the drawing side makes the new texture.
@@ -266,6 +267,23 @@ public final class RemoteDisplay: Sendable {
     public func waitUntilIdle() {
         renderer.withLock { $0.waitUntilIdle() }
     }
+}
+
+/// A wake handler and the object that installed it.
+///
+/// It is a class so a lock holds a plain reference. A closure stored directly in a `Mutex` value is reabstracted
+/// every time the lock's `inout` access reads it and writes it back, so each read wraps it in one more thunk: after a
+/// session's worth of frames, calling it walked tens of thousands of nested thunks and overflowed the stack.
+public final class ChangeHandler: Sendable {
+    let owner: ObjectIdentifier
+    public let call: @Sendable () -> Void
+
+    public init(owner: AnyObject, call: @escaping @Sendable () -> Void) {
+        self.owner = ObjectIdentifier(owner)
+        self.call = call
+    }
+
+    public func isOwned(by object: AnyObject) -> Bool { owner == ObjectIdentifier(object) }
 }
 
 /// A Metal object that crosses between the producers' lock and the renderer's lock. Each has one owner at a time:
