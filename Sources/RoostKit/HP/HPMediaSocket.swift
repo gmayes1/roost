@@ -22,14 +22,16 @@ public final class HPMediaSocket: @unchecked Sendable {
     /// Why the socket stopped receiving, if it failed rather than being closed.
     public var failure: String? { lock.withLock { error } }
 
-    /// Binds local `port` and targets `host:port`.
-    public init(host: String, port: UInt16) {
+    /// Binds local `port` and targets `host:port`. `serviceClass` puts the flow in Wi-Fi's matching WMM queue, so
+    /// interactive media isn't queued behind bulk traffic and the radio keeps its low-latency schedule.
+    public init(host: String, port: UInt16, serviceClass: NWParameters.ServiceClass) {
         let nwPort = NWEndpoint.Port(rawValue: port)!
         connection = NetworkConnection(
             to: .hostPort(host: NWEndpoint.Host(host), port: nwPort),
             using: .parameters { UDP { IP().version(.v4) } }
                 .localPort(nwPort)
                 .localEndpointReuseAllowed(true)
+                .serviceClass(serviceClass)
         )
         (datagrams, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(4096))
         (outboundQueue, outbound) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(256))

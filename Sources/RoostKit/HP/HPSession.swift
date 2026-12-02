@@ -104,8 +104,8 @@ public actor HPSession {
         self.port = port
         self.credentials = credentials
         transport = Transport(host: host, port: port)
-        audioSocket = HPMediaSocket(host: host, port: port)
-        videoSocket = HPMediaSocket(host: host, port: port + 1)
+        audioSocket = HPMediaSocket(host: host, port: port, serviceClass: .interactiveVoice)
+        videoSocket = HPMediaSocket(host: host, port: port + 1, serviceClass: .interactiveVideo)
         videoReceiver = try HPSRTPReceiver(masterBlob: videoHostKey)
         audioReceiver = try HPSRTPReceiver(masterBlob: audioHostKey)
         audioKeepalive = try HPSRTPSender(masterBlob: audioViewerKey, ssrc: audioSSRC, payloadType: 101, timestampIncrement: 480)

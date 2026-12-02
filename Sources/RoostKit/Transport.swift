@@ -39,13 +39,15 @@ actor Transport {
 
     init(host: String, port: UInt16) {
         connection = NetworkConnection(
-            to: .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? 5900)
-        ) {
-            TCP()
-                .noDelay(true)
-                .connectionTimeout(15)
-                .keepalive(idleTimeInSeconds: 30, count: 4, intervalInSeconds: 10)
-        }
+            to: .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? 5900),
+            using: .parameters {
+                TCP()
+                    .noDelay(true)
+                    .connectionTimeout(15)
+                    .keepalive(idleTimeInSeconds: 30, count: 4, intervalInSeconds: 10)
+            }
+            .serviceClass(.responsiveData)
+        )
     }
 
     /// Starts the connection by waiting for the host's first bytes (RFB hosts speak first). A connection that
