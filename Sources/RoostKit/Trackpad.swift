@@ -45,6 +45,8 @@ public struct Trackpad: Sendable {
     private var twoFinger = TwoFinger.undecided
     private var spreadChange: CGFloat = 0
     private var parallelTravel: CGFloat = 0
+    /// Two-finger motion made while deciding between scroll and pinch, so it scrolls once the gesture is a scroll.
+    private var undecidedMotion = CGSize.zero
     public var pinchThreshold: CGFloat = 12
 
     public init() {}
@@ -62,6 +64,7 @@ public struct Trackpad: Sendable {
             twoFinger = .undecided
             spreadChange = 0
             parallelTravel = 0
+            undecidedMotion = .zero
             if let tapEnd = lastTapEnd, time - tapEnd < dragWindow, live.count == 1 {
                 dragging = true
                 actions.append(.press)
@@ -84,10 +87,13 @@ public struct Trackpad: Sendable {
                 if twoFinger == .undecided {
                     spreadChange += abs(spread.now - spread.before)
                     parallelTravel += hypot(mean.width, mean.height)
+                    undecidedMotion.width += mean.width
+                    undecidedMotion.height += mean.height
                     if spreadChange >= pinchThreshold, spreadChange > parallelTravel {
                         twoFinger = .pinch
                     } else if parallelTravel >= pinchThreshold {
                         twoFinger = .scroll
+                        scrollRemainder = CGSize(width: undecidedMotion.width - mean.width, height: undecidedMotion.height - mean.height)
                     }
                 }
             }

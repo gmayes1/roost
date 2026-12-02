@@ -74,7 +74,11 @@ public actor HPSession {
     private var audioKeepalive: HPSRTPSender
     private var rtcpSender: HPSRTCPSender
     private var tracker = HPTileGroupTracker(tileCount: 4)
-    private var assembler = HPAccessUnitAssembler()
+    private var assembler = HPAccessUnitAssembler(hold: HPSession.lossHold)
+    /// How long an incomplete unit waits before it counts as lost and a keyframe is requested. The spec's longer
+    /// hold exists to wait for NACK repairs (§5.4); Roost sends no NACKs, so a long hold would only freeze the tile
+    /// longer before recovery starts. 15 ms still covers Wi-Fi reordering.
+    static let lossHold = 0.015
     private var depacketizer = HPHEVCDepacketizer()
     private var policy = HPKeyframePolicy()
     private var decoder: HPVideoDecoder!
@@ -325,6 +329,18 @@ public actor HPSession {
         try await transport.write(record)
     }
 
+    /// Seals several messages in order and writes them as one send, so a burst costs one network write.
+    private func sendBatch(_ messages: [[UInt8]]) async throws {
+        guard !messages.isEmpty else { return }
+        let signpost = roostSignposter.beginInterval("Control write", "\(messages.count) records")
+        defer { roostSignposter.endInterval("Control write", signpost) }
+        guard var sealer else { throw HPSessionError.protocolError("record layer not ready") }
+        var bytes: [UInt8] = []
+        for message in messages { bytes += try sealer.seal(message) }
+        self.sealer = sealer
+        try await transport.write(bytes)
+    }
+
     private func sendQuietly(_ message: [UInt8]) async {
         do { try await send(message) } catch { await fail(error.localizedDescription) }
     }
@@ -471,7 +487,7 @@ public actor HPSession {
         trace("adopted tile group base \(group.base) count \(group.count)")
         var indexes: [UInt32: Int] = [:]
         for (index, ssrc) in group.ssrcs.enumerated() { indexes[ssrc] = index }
-        assembler = HPAccessUnitAssembler(tileIndexes: indexes)
+        assembler = HPAccessUnitAssembler(tileIndexes: indexes, hold: Self.lossHold)
         depacketizer = HPHEVCDepacketizer()
         decoder.reset()
         requestKeyframe(tiles: Array(0..<group.count), reason: .groupAdopted, now: now)
@@ -597,12 +613,14 @@ public actor HPSession {
     /// One wheel click per tick; positive `dy` scrolls down. The protocol has no horizontal scroll.
     public func scroll(dy: Int) async {
         let bit: HPPointerButtons = dy > 0 ? .scrollDown : .scrollUp
+        var messages: [[UInt8]] = []
         for _ in 0..<min(abs(dy) * 8, 200) {
             buttons.insert(bit)
-            await sendQuietly(pointerMessage(pointer))
+            messages.append(pointerMessage(pointer))
             buttons.remove(bit)
-            await sendQuietly(pointerMessage(pointer))
+            messages.append(pointerMessage(pointer))
         }
+        do { try await sendBatch(messages) } catch { await fail(error.localizedDescription) }
     }
 
     public func key(_ keysym: UInt32, down: Bool) async {

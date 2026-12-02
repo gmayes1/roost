@@ -73,6 +73,21 @@ import Testing
         #expect(actions == [.scroll(dx: 0, dy: 2)])
     }
 
+    @Test func `Motion spent deciding still scrolls`() {
+        var pad = Trackpad()
+        _ = pad.update([T(id: 1, location: CGPoint(x: 10, y: 100)), T(id: 2, location: CGPoint(x: 40, y: 100))], at: 0)
+        var actions: [Trackpad.Action] = []
+        for step in 1...10 {
+            let y = 100 - CGFloat(step) * 3
+            actions += pad.update([T(id: 1, location: CGPoint(x: 10, y: y)), T(id: 2, location: CGPoint(x: 40, y: y))], at: Double(step) * 0.016)
+        }
+        let ticks = actions.reduce(0) { total, action in
+            if case .scroll(_, let dy) = action { return total + dy }
+            return total
+        }
+        #expect(ticks == 3)
+    }
+
     @Test func `Spreading two fingers zooms without scrolling`() {
         var pad = Trackpad()
         _ = pad.update([T(id: 1, location: CGPoint(x: 100, y: 50)), T(id: 2, location: CGPoint(x: 140, y: 50))], at: 0)

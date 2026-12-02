@@ -349,14 +349,23 @@ struct SessionView: View {
                 let framing = model.framing
                 if gestures.touch == nil {
                     gestures.touch = TouchTracking(start: .now, cancelled: gestures.pinching)
-                    if mode == .pan { framing.beginGesture() }
+                    switch mode {
+                    case .pan:
+                        framing.beginGesture()
+                    case .control where !gestures.pinching:
+                        model.move(to: framing.layout.remotePoint(for: value.startLocation))
+                        armLongPress(at: value.startLocation)
+                    default:
+                        break
+                    }
                 }
                 guard var tracking = gestures.touch, !tracking.cancelled else { return }
                 switch mode {
                 case .control:
                     let moved = hypot(value.translation.width, value.translation.height)
-                    if !tracking.dragging, moved > 8 {
+                    if !tracking.dragging, !tracking.rightClicked, moved > 8 {
                         tracking.dragging = true
+                        gestures.longPress?.cancel()
                         model.press(at: framing.layout.remotePoint(for: value.startLocation))
                     }
                     if tracking.dragging {
@@ -384,15 +393,14 @@ struct SessionView: View {
                 gestures.touch = tracking
             }
             .onEnded { value in
+                gestures.longPress?.cancel()
                 defer { gestures.touch = nil }
-                guard let tracking = gestures.touch, !tracking.cancelled else { return }
+                guard let tracking = gestures.touch, !tracking.cancelled, !tracking.rightClicked else { return }
                 switch mode {
                 case .control:
                     let point = model.framing.layout.remotePoint(for: value.location)
                     if tracking.dragging {
                         model.release(at: point)
-                    } else if Date.now.timeIntervalSince(tracking.start) > 0.5 {
-                        model.click(at: point, button: .right)
                     } else {
                         model.click(at: point)
                     }
@@ -402,6 +410,19 @@ struct SessionView: View {
                     model.framing.endGesture(velocity: value.velocity)
                 }
             }
+    }
+
+    /// A finger held still for half a second right-clicks there and then, with a tap of haptics, so the context menu
+    /// opens while the finger is still down instead of on lift.
+    private func armLongPress(at location: CGPoint) {
+        gestures.longPress?.cancel()
+        gestures.longPress = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, var tracking = gestures.touch, !tracking.dragging, !tracking.cancelled else { return }
+            tracking.rightClicked = true
+            gestures.touch = tracking
+            model.click(at: model.framing.layout.remotePoint(for: location), button: .right)
+        }
     }
 
     /// Pinch zooms around the fingers in every mode. A pinch takes over the touch it started from: a drag in progress
@@ -416,6 +437,7 @@ struct SessionView: View {
                         model.release(at: model.pointer)
                     }
                     gestures.touch?.cancelled = true
+                    gestures.longPress?.cancel()
                     framing.beginGesture()
                 }
                 framing.pinch(magnification: value.magnification, anchor: value.startLocation)
@@ -574,6 +596,7 @@ private struct RemoteScreen: View {
 private final class GestureScratch {
     var touch: TouchTracking?
     var pinching = false
+    var longPress: Task<Void, Never>?
     var trackpad = Trackpad()
     var wheel = ScrollAccumulator()
 }
@@ -584,6 +607,7 @@ private struct TouchTracking {
     var dragging = false
     var scrollRemainder: CGSize = .zero
     var cancelled = false
+    var rightClicked = false
 }
 
 /// A sticky modifier key. It reads the held modifiers itself, so it stays current inside the keyboard's

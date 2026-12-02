@@ -254,7 +254,7 @@ final class SessionModel: Identifiable {
         resolving?.cancel()
         resolving = Task { [weak self] in
             guard let self else { return }
-            let host = await HostResolver.address(for: self.address)
+            let host = await HostResolver.address(for: self.address, named: self.title)
             guard !Task.isCancelled, !self.userClosed else { return }
             self.dialAddress = host
             if self.useHighPerformance {
