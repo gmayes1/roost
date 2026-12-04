@@ -425,6 +425,42 @@ public enum HPRTCP {
             + hpBigEndian(rtpTimestamp) + [UInt8](repeating: 0, count: 8)
     }
 
+    /// The middle 32 bits of an NTP timestamp (16.16 seconds), the unit RTCP uses for LSR and DLSR.
+    public static func ntpMiddle(_ date: Date) -> UInt32 {
+        let unix = date.timeIntervalSince1970
+        let seconds = UInt64(Int64(unix.rounded(.down)) + 2_208_988_800)
+        let fraction = UInt64((unix - unix.rounded(.down)) * 65536)
+        return UInt32(truncatingIfNeeded: (seconds & 0xffff) << 16 | fraction)
+    }
+
+    /// The round trip from a host RTCP packet (SR or RR, alone or compound) that carries a report block about
+    /// `ssrc`: now − LSR − DLSR (RFC 3550 §6.4.1). Nil when no block echoes one of our sender reports, or when the
+    /// result is not between 0 and 1 second.
+    public static func roundTrip(in packet: [UInt8], about ssrc: UInt32, receivedAt now: UInt32) -> Double? {
+        var offset = 0
+        while offset + 8 <= packet.count {
+            let count = Int(packet[offset] & 0x1f)
+            let type = packet[offset + 1]
+            let words = Int(packet[offset + 2]) << 8 | Int(packet[offset + 3])
+            let end = offset + 4 + words * 4
+            guard end <= packet.count else { return nil }
+            let first = type == 200 ? offset + 28 : type == 201 ? offset + 8 : end
+            for block in 0..<count where type == 200 || type == 201 {
+                let start = first + block * 24
+                guard start + 24 <= end else { break }
+                func word(_ at: Int) -> UInt32 { packet[at..<(at + 4)].reduce(0) { $0 << 8 | UInt32($1) } }
+                guard word(start) == ssrc else { continue }
+                let lsr = word(start + 16), dlsr = word(start + 20)
+                guard lsr != 0 else { continue }
+                let units = now &- lsr &- dlsr
+                let seconds = Double(units) / 65536
+                return seconds < 1 ? seconds : nil
+            }
+            offset = end
+        }
+        return nil
+    }
+
     /// Sender report stamped from the wall clock, with the RTP timestamp at 90 kHz.
     public static func emptySenderReport(senderSSRC: UInt32, now: Date = Date()) -> [UInt8] {
         let unix = now.timeIntervalSince1970

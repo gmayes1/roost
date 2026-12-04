@@ -12,6 +12,7 @@
 		0C13DD809C01925F7E8655EE /* SessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EFD96BFCE26D89E2F5292BD /* SessionView.swift */; };
 		17CED9B269C921EDB140882A /* MouseGestures.swift in Sources */ = {isa = PBXBuildFile; fileRef = D86123991A96C5E374C88A8E /* MouseGestures.swift */; };
 		3CDC86ADC45711099E28ABB6 /* DecodeProbeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40777E41C01F30A625156988 /* DecodeProbeTests.swift */; };
+		3F764DC1BD6DE5D2B53C6EC5 /* LiveFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = A344854176CF2F1DA9BB42FA /* LiveFeedback.swift */; };
 		4291BE82855BCD0CD922D282 /* hevc444.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 72FCA4D15752FFE7B056BE6B /* hevc444.mp4 */; };
 		4CC732D4975E948A8E00CBD0 /* MetalSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55BF8CDD473FD2D017920112 /* MetalSurface.swift */; };
 		7A587D04F7DF6175337F8025 /* KeyInputField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0562BA0FA3E1D78709AFAD47 /* KeyInputField.swift */; };
@@ -63,6 +64,7 @@
 		7B2B427DAFB357B36DB2AB12 /* HostListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostListView.swift; sourceTree = "<group>"; };
 		82525641BE191DC665B63090 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		8E16D942B855407815C7BE3D /* SessionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionModel.swift; sourceTree = "<group>"; };
+		A344854176CF2F1DA9BB42FA /* LiveFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveFeedback.swift; sourceTree = "<group>"; };
 		A69F012502EE7C2D556B07F7 /* RoostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoostApp.swift; sourceTree = "<group>"; };
 		A8CE65041F285C40A63F1EA5 /* HingeObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HingeObserver.swift; sourceTree = "<group>"; };
 		BE9CE115F8AF32DCC1842366 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -140,6 +142,7 @@
 				BE9CE115F8AF32DCC1842366 /* Info.plist */,
 				FD8C8883737555E2DE7B6C79 /* Keychain.swift */,
 				0562BA0FA3E1D78709AFAD47 /* KeyInputField.swift */,
+				A344854176CF2F1DA9BB42FA /* LiveFeedback.swift */,
 				55BF8CDD473FD2D017920112 /* MetalSurface.swift */,
 				D86123991A96C5E374C88A8E /* MouseGestures.swift */,
 				4C0BC01CE85EA0C127DA9A4C /* NearbyMacs.swift */,
@@ -280,6 +283,7 @@
 				ECB7B4B98D61D097C8A81C32 /* HostResolver.swift in Sources */,
 				7A587D04F7DF6175337F8025 /* KeyInputField.swift in Sources */,
 				B4A42E07BB81E302704CD78B /* Keychain.swift in Sources */,
+				3F764DC1BD6DE5D2B53C6EC5 /* LiveFeedback.swift in Sources */,
 				4CC732D4975E948A8E00CBD0 /* MetalSurface.swift in Sources */,
 				17CED9B269C921EDB140882A /* MouseGestures.swift in Sources */,
 				04B585FA87D47450CEB63613 /* NearbyMacs.swift in Sources */,

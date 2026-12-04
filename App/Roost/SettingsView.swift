@@ -16,6 +16,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.pipAutomatically) private var pipAutomatically = true
     @AppStorage(Preferences.haptics) private var haptics = true
     @AppStorage(Preferences.showBadge) private var showBadge = true
+    @AppStorage(Preferences.showLatency) private var showLatency = true
     @State private var tipsReset = false
 
     var body: some View {
@@ -66,6 +67,12 @@ struct SettingsView: View {
                     }
                     Toggle(isOn: $showBadge) {
                         Label("Show Connection Info on Connect", systemImage: "gauge.with.dots.needle.67percent")
+                    }
+                    Toggle(isOn: $showLatency) {
+                        Label {
+                            Text("Show Live Latency")
+                            Text("Round trip, frame rate and stream sharpness while connected")
+                        } icon: { Image(systemName: "stopwatch") }
                     }
                 } header: {
                     Text("Display")

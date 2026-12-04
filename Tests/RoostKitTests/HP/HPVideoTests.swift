@@ -533,3 +533,42 @@ struct HPVideoDecoderTests {
         #expect(log.snapshot.problems == [.missingParameterSets(tile: 0)])
     }
 }
+
+@Suite struct HPQualityGovernorTests {
+    let poor = HPLinkStats(roundTrip: .milliseconds(120), loss: 0, picturesPerSecond: 60)
+    let lossy = HPLinkStats(roundTrip: .milliseconds(20), loss: 0.05, picturesPerSecond: 60)
+    let clean = HPLinkStats(roundTrip: .milliseconds(12), loss: 0, picturesPerSecond: 60)
+
+    @Test func `Steps down after a sustained poor link, not a blip`() {
+        var governor = HPQualityGovernor()
+        #expect(governor.observe(poor) == nil)
+        #expect(governor.observe(clean) == nil)
+        #expect(governor.observe(poor) == nil)
+        #expect(governor.observe(poor) == nil)
+        #expect(governor.observe(lossy) == 1.5)
+        #expect(governor.scale == 1.5)
+    }
+
+    @Test func `Waits out the cooldown, then steps further and back up`() {
+        var governor = HPQualityGovernor()
+        for _ in 0..<3 { _ = governor.observe(poor) }
+        #expect(governor.scale == 1.5)
+        var changes: [Double] = []
+        for _ in 0..<14 { if let s = governor.observe(poor) { changes.append(s) } }
+        #expect(changes.isEmpty)
+        if let s = governor.observe(poor) { changes.append(s) }
+        #expect(changes == [1])
+        for _ in 0..<14 { _ = governor.observe(clean) }
+        #expect(governor.scale == 1)
+        #expect(governor.observe(clean) == 1.5)
+    }
+
+    @Test func `Never goes past the ends`() {
+        var governor = HPQualityGovernor()
+        governor.cooldown = 0
+        for _ in 0..<100 { _ = governor.observe(clean) }
+        #expect(governor.scale == 2)
+        for _ in 0..<100 { _ = governor.observe(poor) }
+        #expect(governor.scale == 1)
+    }
+}

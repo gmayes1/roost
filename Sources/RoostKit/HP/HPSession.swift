@@ -11,6 +11,22 @@ public struct HPPictureBatch: Sendable {
     public let canvasHeight: Int
 }
 
+/// How the link to the Mac is doing over the last second.
+public struct HPLinkStats: Sendable, Equatable {
+    /// Network round trip from RTCP (now − LSR − DLSR), smoothed; nil until the Mac has echoed a sender report.
+    public var roundTrip: Duration?
+    /// Share of access units lost in the last second, 0 to 1.
+    public var loss: Double
+    /// Whole pictures (tile 0) decoded in the last second.
+    public var picturesPerSecond: Int
+
+    public init(roundTrip: Duration?, loss: Double, picturesPerSecond: Int) {
+        self.roundTrip = roundTrip
+        self.loss = loss
+        self.picturesPerSecond = picturesPerSecond
+    }
+}
+
 /// Something the High Performance session reports to its owner.
 public enum HPEvent: Sendable {
     case connected(name: String, canvasWidth: Int, canvasHeight: Int)
@@ -18,6 +34,8 @@ public enum HPEvent: Sendable {
     case cursor(HPCursorImage)
     case clipboard(String)
     case audio([UInt8])
+    /// Once a second while connected.
+    case stats(HPLinkStats)
     case disconnected(String?)
 }
 
@@ -84,6 +102,11 @@ public actor HPSession {
     private var decoder: HPVideoDecoder!
     private var firSequence: UInt8 = 0
     private var ticks = 0
+    private let hostReports: [HPSRTCPReceiver]
+    private var roundTrip: Double?
+    private var windowUnits = 0
+    private var windowLosses = 0
+    private var windowPictures = 0
     private var lastPicture: Double = 0
     private var currentGroup: HPTileGroup?
 
@@ -112,6 +135,7 @@ public actor HPSession {
         videoSocket = HPMediaSocket(host: host, port: port + 1, serviceClass: .interactiveVideo)
         videoReceiver = try HPSRTPReceiver(masterBlob: videoHostKey)
         audioReceiver = try HPSRTPReceiver(masterBlob: audioHostKey)
+        hostReports = [try HPSRTCPReceiver(masterBlob: videoHostKey), try HPSRTCPReceiver(masterBlob: audioHostKey)]
         audioKeepalive = try HPSRTPSender(masterBlob: audioViewerKey, ssrc: audioSSRC, payloadType: 101, timestampIncrement: 480)
         rtcpSender = try HPSRTCPSender(masterBlob: videoViewerKey)
         requestedDisplay = (logicalWidth, logicalHeight, scale)
@@ -458,12 +482,33 @@ public actor HPSession {
     private func audioLoop() async {
         for await datagram in audioSocket.datagrams {
             guard !Task.isCancelled else { return }
+            if HPRTCP.classify(datagram) == .rtcp {
+                receiveReport(datagram)
+                continue
+            }
             guard HPRTCP.classify(datagram) == .rtp, let packet = audioReceiver.unprotect(datagram), packet.payloadType == 101 else { continue }
             continuation.yield(.audio(packet.payload))
         }
     }
 
+    /// Reads the Mac's RTCP reports for the round trip to it. The Mac answers our sender reports with report blocks
+    /// carrying LSR and DLSR (spec §5.1).
+    private func receiveReport(_ datagram: [UInt8]) {
+        let now = HPRTCP.ntpMiddle(Date())
+        for receiver in hostReports {
+            guard let plain = receiver.unprotect(datagram) else { continue }
+            if let sample = HPRTCP.roundTrip(in: plain, about: videoSSRC, receivedAt: now) {
+                roundTrip = roundTrip.map { $0 * 0.75 + sample * 0.25 } ?? sample
+            }
+            return
+        }
+    }
+
     private func receiveVideo(_ datagram: [UInt8]) {
+        if HPRTCP.classify(datagram) == .rtcp {
+            receiveReport(datagram)
+            return
+        }
         guard HPRTCP.classify(datagram) == .rtp, let packet = videoReceiver.unprotect(datagram) else {
             if !loggedFirstPacket { trace("video datagram \(datagram.count) bytes did not authenticate") }
             return
@@ -496,6 +541,8 @@ public actor HPSession {
     private func drainAssembler(now: Double) {
         let batch = assembler.collect(now: now)
         if !batch.units.isEmpty { roostSignposter.emitEvent("Units ready", "\(batch.units.count)") }
+        windowUnits += batch.units.count
+        windowLosses += batch.losses.count
         for loss in batch.losses {
             if loss.tile == 0 { decoder.noteGap() }
             requestKeyframe(tiles: [loss.tile], reason: .incompleteUnit, now: now)
@@ -507,7 +554,9 @@ public actor HPSession {
         roostSignposter.endInterval("Decode", decode)
         for output in outputs {
             switch output {
-            case .frame(let frame): frames.append(frame)
+            case .frame(let frame):
+                frames.append(frame)
+                if frame.tile == 0 { windowPictures += 1 }
             case .problem(let problem): decoderProblem(problem)
             }
         }
@@ -572,10 +621,22 @@ public actor HPSession {
     private func keepalive() async {
         ticks += 1
         audioSocket.send(audioKeepalive.protect(payload: [0x00, 0x68, 0x34, 0x00]))
-        var rtcp = HPRTCP.emptyReceiverReport(senderSSRC: videoSSRC)
-        if ticks % 10 == 1 { rtcp = HPRTCP.emptySenderReport(senderSSRC: videoSSRC) + rtcp }
+        let rtcp = HPRTCP.emptySenderReport(senderSSRC: videoSSRC) + HPRTCP.emptyReceiverReport(senderSSRC: videoSSRC)
         audioSocket.send(rtcpSender.protect(rtcp))
         await sendQuietly(HPMessages.cursorPollRequest())
+        if ticks % 2 == 0 { reportStats() }
+    }
+
+    private func reportStats() {
+        let total = windowUnits + windowLosses
+        let stats = HPLinkStats(
+            roundTrip: roundTrip.map { .milliseconds(Int(($0 * 1000).rounded())) },
+            loss: total > 0 ? Double(windowLosses) / Double(total) : 0,
+            picturesPerSecond: windowPictures)
+        windowUnits = 0
+        windowLosses = 0
+        windowPictures = 0
+        continuation.yield(.stats(stats))
     }
 
     // MARK: Input

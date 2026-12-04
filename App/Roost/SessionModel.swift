@@ -138,6 +138,12 @@ final class SessionModel: Identifiable {
     private(set) var fallbackReason: String?
     /// Whole pictures drawn in the last second.
     private(set) var framesPerSecond = 0
+    /// The High Performance link over the last second: round trip, loss and decoded pictures.
+    private(set) var linkStats: HPLinkStats?
+    /// Picks the stream's backing scale from the link; a poor link gets fewer pixels and so less delay.
+    @ObservationIgnored private var governor = HPQualityGovernor()
+    /// The backing scale the Mac is streaming at now.
+    private(set) var streamScale = 2.0
     private(set) var stage = ""
     /// Modifier keys latched from the key strip; they apply to the next key or click.
     var stickyModifiers: [UInt32] = []
@@ -299,6 +305,7 @@ final class SessionModel: Identifiable {
 
     private func openHighPerformance() {
         isHighPerformance = true
+        linkStats = nil
         stage = "Starting High Performance…"
         let logical = Self.logicalSize(for: viewport)
         let session: HPSession
@@ -306,7 +313,7 @@ final class SessionModel: Identifiable {
             session = try HPSession(
                 host: dialAddress, port: port,
                 credentials: RFBCredentials(username: username, password: password),
-                logicalWidth: logical.width, logicalHeight: logical.height, scale: 2,
+                logicalWidth: logical.width, logicalHeight: logical.height, scale: streamScale,
                 display: display
             )
         } catch {
@@ -407,7 +414,7 @@ final class SessionModel: Identifiable {
         resizeTask = Task {
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
-            await session.resize(logicalWidth: logical.width, logicalHeight: logical.height, scale: 2)
+            await session.resize(logicalWidth: logical.width, logicalHeight: logical.height, scale: self.streamScale)
         }
     }
 
@@ -554,13 +561,22 @@ final class SessionModel: Identifiable {
             attempts = 0
             phase = .connected
         case .canvas(let width, let height):
-            if !everConnected || pointer == .zero { pointer = CGPoint(x: width / 2, y: height / 2) }
-            remoteSize = CGSize(width: width, height: height)
+            let size = CGSize(width: width, height: height)
+            let old = remoteSize
+            remoteSize = size
+            if !everConnected || pointer == .zero {
+                pointer = CGPoint(x: width / 2, y: height / 2)
+            } else if old.width > 1, old.height > 1, old != size {
+                pointer = clamp(CGPoint(x: pointer.x * size.width / old.width, y: pointer.y * size.height / old.height))
+            }
         case .cursor(let image):
             showCursor(RemoteCursor(width: image.width, height: image.height, pixels: image.bgra, hotspot: CGPoint(x: image.hotspotX, y: image.hotspotY)))
         case .clipboard(let text):
             remoteClipboard = text
             if Preferences.bool(Preferences.syncClipboard) { UIPasteboard.general.string = text }
+        case .stats(let stats):
+            linkStats = stats
+            if let scale = governor.observe(stats) { adapt(to: scale) }
         case .audio(let packet):
             if Preferences.bool(Preferences.playAudio) { audio?.enqueue(packet) }
         case .disconnected(let reason):
@@ -591,6 +607,14 @@ final class SessionModel: Identifiable {
             }
             draining = false
         }
+    }
+
+    /// Moves the stream to a new backing scale at the same logical size; the Mac re-encodes at the new density.
+    private func adapt(to scale: Double) {
+        guard case .hp(let session) = session, phase == .connected else { return }
+        streamScale = scale
+        let logical = Self.logicalSize(for: viewport)
+        Task { await session.resize(logicalWidth: logical.width, logicalHeight: logical.height, scale: scale) }
     }
 
     /// Counts a decoded picture and feeds Picture in Picture. The display already has it.

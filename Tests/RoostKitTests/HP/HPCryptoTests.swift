@@ -174,6 +174,21 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
 }
 
 @Suite struct HPRTCPTests {
+    @Test func `Round trip from a host receiver report echoing our sender report`() {
+        let ours: UInt32 = 0xaabbccdd
+        let lsr: UInt32 = 0x1234_8000
+        let dlsr: UInt32 = 0x0000_4000
+        let block = HPRTCPReportBlock(ssrc: ours, fractionLost: 0, cumulativeLost: 0, extendedHighestSequence: 0, jitter: 0, lastSenderReport: lsr, delaySinceLastSenderReport: dlsr)
+        let other = HPRTCPReportBlock(ssrc: 7, fractionLost: 0, cumulativeLost: 0, extendedHighestSequence: 0, jitter: 0, lastSenderReport: 1, delaySinceLastSenderReport: 1)
+        let rr = HPRTCP.receiverReport(senderSSRC: 42, blocks: [other, block])
+        let sr = HPRTCP.emptySenderReport(senderSSRC: 42, ntpSeconds: 1, ntpFraction: 2, rtpTimestamp: 3)
+        let now = lsr &+ dlsr &+ 0x0000_0ccc
+        let rtt = HPRTCP.roundTrip(in: sr + rr, about: ours, receivedAt: now)
+        #expect(rtt.map { abs($0 - 0.05) < 0.001 } == true)
+        #expect(HPRTCP.roundTrip(in: rr, about: 99, receivedAt: now) == nil)
+        #expect(HPRTCP.roundTrip(in: rr, about: ours, receivedAt: lsr &+ dlsr &+ 0x0002_0000) == nil)
+    }
+
     private let sender: UInt32 = 0xaabb_ccdd
     private let target: UInt32 = 0x0102_0304
     private let keyframe = "80c90001aabbccdd 84ce0004aabbccdd0000000001020304 07000000 81ce0002aabbccdd01020304 80c0000101020304"

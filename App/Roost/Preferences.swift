@@ -14,6 +14,7 @@ enum Preferences {
     static let pipAutomatically = "pipAutomatically"
     static let haptics = "haptics"
     static let showBadge = "showConnectionBadge"
+    static let showLatency = "showLatency"
 
     static func register() {
         UserDefaults.standard.register(defaults: [
@@ -28,6 +29,7 @@ enum Preferences {
             pipAutomatically: true,
             haptics: true,
             showBadge: true,
+            showLatency: true,
         ])
     }
 

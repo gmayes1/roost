@@ -30,6 +30,8 @@ struct SessionView: View {
     @AppStorage(Preferences.showBadge) private var showBadge = true
     @AppStorage(Preferences.pointerSpeed) private var pointerSpeed = 1.0
     @State private var gestures = GestureScratch()
+    @State private var feedback = TouchFeedback()
+    @AppStorage(Preferences.showLatency) private var showLatency = true
     @State private var softKeyboard = false
     @State private var hardware = HardwareInput()
     @State private var posture: DuoPosture = .unknown
@@ -117,7 +119,14 @@ struct SessionView: View {
         return ZStack {
             Color.black
             RemoteScreen(model: model)
+            FeedbackLayer(feedback: feedback)
             ConnectingOverlay(model: model)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if showLatency {
+                LatencyReadout(model: model)
+                    .padding(12)
+            }
         }
         .overlay(alignment: .bottomLeading) {
             if showInfo, model.phase == .connected {
@@ -145,6 +154,7 @@ struct SessionView: View {
         .gesture(primaryGesture)
         .simultaneousGesture(magnifyGesture)
         .gesture(SecondaryClickGesture { point in
+            feedback.tap(at: point, secondary: true)
             model.click(at: framing.layout.remotePoint(for: point), button: .right)
         })
         .gesture(ScrollWheelGesture(began: { gestures.wheel.begin() }) { translation in
@@ -354,6 +364,7 @@ struct SessionView: View {
                         framing.beginGesture()
                     case .control where !gestures.pinching:
                         model.move(to: framing.layout.remotePoint(for: value.startLocation))
+                        feedback.beginHold(at: value.startLocation)
                         armLongPress(at: value.startLocation)
                     default:
                         break
@@ -366,6 +377,7 @@ struct SessionView: View {
                     if !tracking.dragging, !tracking.rightClicked, moved > 8 {
                         tracking.dragging = true
                         gestures.longPress?.cancel()
+                        feedback.endHold()
                         model.press(at: framing.layout.remotePoint(for: value.startLocation))
                     }
                     if tracking.dragging {
@@ -394,6 +406,7 @@ struct SessionView: View {
             }
             .onEnded { value in
                 gestures.longPress?.cancel()
+                feedback.endHold()
                 defer { gestures.touch = nil }
                 guard let tracking = gestures.touch, !tracking.cancelled, !tracking.rightClicked else { return }
                 switch mode {
@@ -402,6 +415,7 @@ struct SessionView: View {
                     if tracking.dragging {
                         model.release(at: point)
                     } else {
+                        feedback.tap(at: value.location)
                         model.click(at: point)
                     }
                 case .scroll:
@@ -421,6 +435,8 @@ struct SessionView: View {
             guard !Task.isCancelled, var tracking = gestures.touch, !tracking.dragging, !tracking.cancelled else { return }
             tracking.rightClicked = true
             gestures.touch = tracking
+            feedback.endHold()
+            feedback.tap(at: location, secondary: true)
             model.click(at: model.framing.layout.remotePoint(for: location), button: .right)
         }
     }
@@ -438,6 +454,7 @@ struct SessionView: View {
                     }
                     gestures.touch?.cancelled = true
                     gestures.longPress?.cancel()
+                    feedback.endHold()
                     framing.beginGesture()
                 }
                 framing.pinch(magnification: value.magnification, anchor: value.startLocation)
@@ -456,6 +473,7 @@ struct SessionView: View {
             guard !hardware.keyboardLive else { return }
             let modifiers = model.takeStickyModifiers()
             for character in text {
+                feedback.typed(String(character))
                 if character == "\n" {
                     model.tap(Keysym.returnKey, modifiers: modifiers)
                 } else {
@@ -464,6 +482,7 @@ struct SessionView: View {
             }
         } deleteBackward: {
             guard !hardware.keyboardLive else { return }
+            feedback.typed("⌫")
             model.tap(Keysym.backspace, modifiers: model.takeStickyModifiers())
         } accessory: {
             KeyboardAccessory(model: model)
@@ -496,11 +515,17 @@ struct SessionView: View {
             .pageUp: Keysym.pageUp, .pageDown: Keysym.pageDown,
         ]
         if let keysym = special[press.key] {
+            let symbols: [KeyEquivalent: String] = [
+                .return: "⏎", .escape: "⎋", .delete: "⌫", .deleteForward: "⌦", .tab: "⇥",
+                .upArrow: "↑", .downArrow: "↓", .leftArrow: "←", .rightArrow: "→",
+            ]
+            if let symbol = symbols[press.key] { feedback.typed(symbol) }
             model.tap(keysym, modifiers: modifiers)
             return .handled
         }
         guard !press.characters.isEmpty else { return .ignored }
         let text = modifiers.isEmpty || modifiers == [Keysym.shift] ? press.characters : press.key.character.lowercased()
+        feedback.typed(modifiers.isEmpty || modifiers == [Keysym.shift] ? text : "⌘" + text.uppercased())
         model.type(text, modifiers: modifiers)
         return .handled
     }
@@ -828,6 +853,7 @@ extension SessionView {
         content
             .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: model.clickCount) { _, _ in haptics }
             .sensoryFeedback(.selection, trigger: model.wantsHighPerformance) { _, _ in haptics }
+            .sensoryFeedback(.impact(weight: .light, intensity: 0.4), trigger: model.streamScale) { _, _ in haptics }
             .sensoryFeedback(trigger: model.phase) { (old: SessionModel.Phase, new: SessionModel.Phase) -> SensoryFeedback? in
                 guard haptics else { return nil }
                 switch new {
