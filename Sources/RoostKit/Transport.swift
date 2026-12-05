@@ -1,19 +1,15 @@
 import Foundation
 import Network
 
-/// True when a connection failed because the network or name lookup was briefly unavailable, as happens
-/// while the iPhone changes networks or Tailscale reconnects.
 public func isNetworkUnavailable(_ error: any Error) -> Bool {
     if case Transport.Failure.unreachable = error { return true }
     return false
 }
 
-/// Buffered, ordered byte stream over a TCP `NetworkConnection`.
 actor Transport {
     enum Failure: Error, LocalizedError {
         case closed
         case connectionFailed(String)
-        /// The network or the name lookup isn't available right now; worth retrying once it comes back.
         case unreachable(String)
 
         var errorDescription: String? {
@@ -50,8 +46,6 @@ actor Transport {
         )
     }
 
-    /// Starts the connection by waiting for the host's first bytes (RFB hosts speak first). A connection that
-    /// can't be made (refused, no route, unknown name) fails here with a readable reason instead of waiting.
     func open() async throws {
         guard let connection else { throw Failure.closed }
         let (states, stateSink) = AsyncStream.makeStream(of: NetworkConnection<TCP>.State.self)
@@ -90,7 +84,6 @@ actor Transport {
         }
     }
 
-    /// Returns whatever bytes are buffered, or waits for the next chunk.
     func readSome() async throws -> [UInt8] {
         if buffer.count - cursor == 0 { try await fill() }
         let out = Array(buffer[cursor...])
@@ -99,7 +92,6 @@ actor Transport {
         return out
     }
 
-    /// Drops the connection at once, so the host tears its session down.
     func abort() {
         connection = nil
     }

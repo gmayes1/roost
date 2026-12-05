@@ -2,16 +2,9 @@ import Darwin
 import Foundation
 import Network
 
-/// Looks up a Mac's name before connecting and remembers the address it found, so a session can still start
-/// when the name lookup fails (Tailscale's DNS reconnecting, or a network change mid-lookup).
 nonisolated enum HostResolver {
     private static let prefix = "lastAddress."
 
-    /// The address to dial: a fresh lookup, else the last address that worked for this name, else the name.
-    ///
-    /// When that address is a Tailscale one but the Mac is also on this network, the Mac's LAN address wins. The
-    /// tunnel adds a hop through the VPN extension and hides the Wi-Fi low-latency markings on video and input, so at
-    /// home a session should never go through it.
     static func address(for host: String, named name: String) async -> String {
         let remote = await tailnetOrResolved(host)
         guard isTailnet(remote) else { return remote }
@@ -28,7 +21,6 @@ nonisolated enum HostResolver {
         return UserDefaults.standard.string(forKey: key) ?? host
     }
 
-    /// Tailscale names, and addresses in its 100.64.0.0/10 range.
     static func isTailnet(_ address: String) -> Bool {
         if address.lowercased().hasSuffix(".ts.net") { return true }
         guard let ip = IPv4Address(address) else { return false }
@@ -40,8 +32,6 @@ nonisolated enum HostResolver {
         name.lowercased().replacing("-", with: " ").replacing("_", with: " ").trimmingCharacters(in: .whitespaces)
     }
 
-    /// The IPv4 address of a Mac on this network advertising Screen Sharing under one of `names`, found within
-    /// 1.5 seconds, else nil.
     static func localAddress(matching names: [String]) async -> String? {
         let wanted = Set(names.map(normalized).filter { !$0.isEmpty })
         guard !wanted.isEmpty else { return nil }

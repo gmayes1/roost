@@ -1,8 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// The on-screen keyboard, through `UIKeyInput`: each keystroke and backspace arrives as it happens, with no
-/// hidden text field to keep in sync. The key strip rides above the keyboard as its input accessory.
 struct KeyInputField<Accessory: View>: UIViewRepresentable {
     @Binding var isActive: Bool
     let insert: (String) -> Void

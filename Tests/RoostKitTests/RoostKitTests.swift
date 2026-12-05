@@ -64,8 +64,6 @@ func hex(_ s: String) -> [UInt8] {
     }
 }
 
-/// End-to-end against tools/rfb_test_server.py. Run the server first:
-/// `python3 tools/rfb_test_server.py 5999`, then `ROOST_TEST_SERVER=1 swift test`.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["ROOST_TEST_SERVER"] != nil))
 struct TestServerTests {
     struct Credentials: Decodable { let username: String; let password: String }

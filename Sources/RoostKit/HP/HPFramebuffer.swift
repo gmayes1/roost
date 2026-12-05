@@ -1,20 +1,17 @@
 import Foundation
 
-/// Failures raised while walking host messages.
 public enum HPParseError: Error, Equatable {
     case unknownEncoding(Int32)
     case unknownMessage(UInt8)
     case malformed(String)
 }
 
-/// The wrapped content key and IV from a 1103 re-key rectangle.
 public struct HPRekeyRectangle: Equatable, Sendable {
     public var generation: UInt32
     public var wrappedKey: [UInt8]
     public var wrappedIV: [UInt8]
 }
 
-/// A 1104 cursor rectangle: hotspot, size, cache id and compressed pixels (empty for a select).
 public struct HPCursorRectangle: Equatable, Sendable {
     public var hotspotX: Int
     public var hotspotY: Int
@@ -24,7 +21,6 @@ public struct HPCursorRectangle: Equatable, Sendable {
     public var compressed: [UInt8]
 }
 
-/// A rectangle in top, left, bottom, right order.
 public struct HPDisplayRect: Equatable, Sendable {
     public var top: Int
     public var left: Int
@@ -35,7 +31,6 @@ public struct HPDisplayRect: Equatable, Sendable {
     public var height: Int { bottom - top }
 }
 
-/// One display record of a 1105 layout.
 public struct HPDisplayRecord: Equatable, Sendable {
     public var horizontalScale: Double
     public var verticalScale: Double
@@ -44,7 +39,6 @@ public struct HPDisplayRecord: Equatable, Sendable {
     public var pixel: HPDisplayRect
 }
 
-/// The parsed 1105 AppleDisplayLayout.
 public struct HPDisplayLayout: Equatable, Sendable {
     public var version: Int
     public var scaledWidth: Int
@@ -54,7 +48,6 @@ public struct HPDisplayLayout: Equatable, Sendable {
     public var flags: UInt32
     public var displays: [HPDisplayRecord]
 
-    /// Parses the layout payload that follows its `u16` length.
     public static func parse(_ data: [UInt8]) -> HPDisplayLayout? {
         guard data.count >= 20 else { return nil }
         let count = HPWire.u16(data, 18)
@@ -91,7 +84,6 @@ public struct HPDisplayLayout: Equatable, Sendable {
     }
 }
 
-/// A typed rectangle of a host FramebufferUpdate in High Performance mode.
 public enum HPRectangle: Equatable, Sendable {
     case rekey(HPRekeyRectangle)
     case answer([UInt8])
@@ -100,11 +92,9 @@ public enum HPRectangle: Equatable, Sendable {
     case layout(HPDisplayLayout)
 }
 
-/// A host FramebufferUpdate message.
 public struct HPFramebufferUpdate: Equatable, Sendable {
     public var rectangles: [HPRectangle]
 
-    /// Walks one FramebufferUpdate at the start of `bytes`; returns nil when the message is incomplete.
     public static func parse(_ bytes: [UInt8], from start: Int = 0) throws -> (update: HPFramebufferUpdate, consumed: Int)? {
         guard bytes.count - start >= 4 else { return nil }
         guard bytes[start] == 0x00 else { throw HPParseError.unknownMessage(bytes[start]) }
@@ -161,21 +151,16 @@ public struct HPFramebufferUpdate: Equatable, Sendable {
     }
 }
 
-/// A 0x14 MiscStatus message: `14 00 u16 length u16 version u16 command`, 4 + length bytes in total.
 public struct HPMiscStatus: Equatable, Sendable {
     public var length: Int
     public var version: Int
     public var command: Int
 
-    /// Command 2: the host pasteboard changed.
     public var isClipboardChanged: Bool { command == 2 }
-    /// Command 12: the periodic status tick.
     public var isTick: Bool { command == 12 }
-    /// Command 11: the user session changed.
     public var isSessionChanged: Bool { command == 11 }
 }
 
-/// A complete message from the host.
 public enum HPHostMessage: Equatable, Sendable {
     case framebufferUpdate(HPFramebufferUpdate)
     case miscStatus(HPMiscStatus)
@@ -183,18 +168,15 @@ public enum HPHostMessage: Equatable, Sendable {
     case bell
 }
 
-/// Incremental parser over the host's plaintext byte stream, including 0x1f continuation reassembly.
 public struct HPHostStream: Sendable {
     private var buffer: [UInt8] = []
 
     public init() {}
 
-    /// Appends plaintext bytes; clipboard continuation payload is bare and simply follows the header.
     public mutating func append(_ bytes: [UInt8]) {
         buffer.append(contentsOf: bytes)
     }
 
-    /// Appends one decrypted record body, dropping any excess past the end of a pending 0x1f message.
     public mutating func appendRecord(_ body: [UInt8]) {
         if buffer.count >= HPClipboard.headerLength, buffer[0] == 0x1f,
            let total = HPClipboard.totalLength(header: buffer), buffer.count < total {
@@ -204,10 +186,8 @@ public struct HPHostStream: Sendable {
         }
     }
 
-    /// The number of buffered bytes not yet consumed.
     public var pendingCount: Int { buffer.count }
 
-    /// Returns the next complete message, or nil when more bytes are needed.
     public mutating func next() throws -> HPHostMessage? {
         guard let first = buffer.first else { return nil }
         switch first {
@@ -241,37 +221,31 @@ public struct HPHostStream: Sendable {
     }
 }
 
-/// The 76-byte session-select prompt that follows ServerInit when the user is not the console user.
 public struct HPSessionSelectPrompt: Equatable, Sendable {
     public static let length = 76
     public var capabilityFlags: UInt32
     public var consoleUser: String
 
-    /// Whether the first four bytes announce a prompt.
     public static func isPrompt(prefix: [UInt8]) -> Bool {
         prefix.count >= 4 && prefix[0] == 0x00 && prefix[1] == 0x4a && prefix[2] == 0x00 && prefix[3] == 0x01
     }
 
-    /// Parses a full 76-byte prompt; nil if the bytes are not a prompt or are incomplete.
     public static func parse(_ bytes: [UInt8]) -> HPSessionSelectPrompt? {
         guard bytes.count >= length, isPrompt(prefix: bytes) else { return nil }
         let nameBytes = bytes[12..<76].prefix { $0 != 0 }
         return HPSessionSelectPrompt(capabilityFlags: HPWire.u32(bytes, 4), consoleUser: String(decoding: nameBytes, as: UTF8.self))
     }
 
-    /// Whether the flag bit for `command` (0 share, 2 alt) is set.
     public func isAvailable(command: Int) -> Bool {
         capabilityFlags & (1 << UInt32(command)) != 0
     }
 }
 
-/// The ServerInit message: framebuffer size and desktop name.
 public struct HPServerInit: Equatable, Sendable {
     public var width: Int
     public var height: Int
     public var name: String
 
-    /// Parses ServerInit at the start of `bytes`; returns nil if incomplete.
     public static func parse(_ bytes: [UInt8]) -> (value: HPServerInit, consumed: Int)? {
         guard bytes.count >= 24 else { return nil }
         let nameLength = Int(HPWire.u32(bytes, 20))

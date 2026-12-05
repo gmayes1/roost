@@ -2,7 +2,6 @@ import RoostKit
 import SwiftUI
 import UIKit
 
-/// Reports the Duo's hinge state. SwiftUI has no hinge API, so this reads UIHingeInteraction from a zero-size view.
 struct HingeObserver: UIViewRepresentable {
     let report: (DuoPosture) -> Void
 

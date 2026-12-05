@@ -1,7 +1,6 @@
 import Network
 import Observation
 
-/// Macs advertising Screen Sharing on the local network (Bonjour `_rfb._tcp`), found with `NetworkBrowser`.
 @Observable
 @MainActor
 final class NearbyMacs {
@@ -30,7 +29,6 @@ final class NearbyMacs {
         task = nil
     }
 
-    /// The Mac's IPv4 address, found by opening a short connection to the advertised service.
     static func address(of mac: Mac) async -> String? {
         let connection = NetworkConnection(to: mac.endpoint) { TCP { IP().version(.v4) } }
         _ = try? await connection.receive(atLeast: 1, atMost: 12)

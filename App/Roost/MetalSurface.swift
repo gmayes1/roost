@@ -4,11 +4,6 @@ import SwiftUI
 import Synchronization
 import UIKit
 
-/// Hosts the CAMetalLayer that RemoteDisplay draws into. SwiftUI has no view that hosts a Metal layer directly, so a
-/// small UIView owns it.
-///
-/// Nothing per frame passes through SwiftUI: new tiles, pointer moves and gestures wake the surface's own render
-/// thread, which draws at the display's rate (up to 120 Hz) and sleeps when nothing changes.
 struct MetalSurface: UIViewRepresentable {
     let display: RemoteDisplay
     let viewport: Viewport
@@ -39,7 +34,6 @@ struct MetalSurface: UIViewRepresentable {
 
         required init?(coder: NSCoder) { fatalError("SurfaceView is created in code.") }
 
-        /// The layer's drawables are kept resident and the render thread runs only while the view is in a window.
         override func didMoveToWindow() {
             super.didMoveToWindow()
             if window == nil {
@@ -71,11 +65,6 @@ struct MetalSurface: UIViewRepresentable {
     }
 }
 
-/// A render thread with its own run loop and `CAMetalDisplayLink`. Frames are drawn and presented here, so a busy
-/// main thread (SwiftUI layout, input handling) never delays one.
-///
-/// `link` is created on the render thread and only touched there. Everything other threads share, the run loop
-/// included, goes through `state`. The running thread keeps the loop alive until `stop()` ends its run loop.
 private nonisolated final class RenderLoop: NSObject, CAMetalDisplayLinkDelegate, @unchecked Sendable {
     private struct State {
         var dirty = true
@@ -117,7 +106,6 @@ private nonisolated final class RenderLoop: NSObject, CAMetalDisplayLinkDelegate
         viewport.onChange(owner: self) { [weak self] in self?.setNeedsDraw() }
     }
 
-    /// Wakes the link for at least one more frame. Safe from any thread.
     func setNeedsDraw() {
         let wake = state.withLock { state -> Bool in
             state.dirty = true
@@ -128,7 +116,6 @@ private nonisolated final class RenderLoop: NSObject, CAMetalDisplayLinkDelegate
         if wake { perform { $0.link?.isPaused = false } }
     }
 
-    /// The layer takes a new drawable size between frames, after the frame in flight has been presented.
     func resize(_ size: CGSize, scale: CGFloat) {
         let wake = state.withLock { state -> Bool in
             state.drawableSize = size
@@ -141,8 +128,6 @@ private nonisolated final class RenderLoop: NSObject, CAMetalDisplayLinkDelegate
         if wake { perform { $0.link?.isPaused = false } }
     }
 
-    /// Invalidates the link on its own thread and waits for the thread to finish, so no frame touches the layer after
-    /// the view lets it go.
     func stop() {
         display.removeOnChange(owner: self)
         viewport.removeOnChange(owner: self)
@@ -158,7 +143,6 @@ private nonisolated final class RenderLoop: NSObject, CAMetalDisplayLinkDelegate
         display.waitUntilIdle()
     }
 
-    /// Runs `body` on the render thread. Returns false once the loop has stopped.
     @discardableResult
     private func perform(_ body: @escaping @Sendable (RenderLoop) -> Void) -> Bool {
         state.withLock { state in

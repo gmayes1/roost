@@ -1,9 +1,6 @@
 import RoostKit
 import SwiftUI
 
-/// What the phone shows the instant you act, before the Mac's picture comes back: a ripple where a tap lands, a ring
-/// that fills toward a right-click while a finger is held, and the keys you typed. The Mac's real response replaces
-/// it a round trip later, so the lag is hidden behind feedback that is never late.
 @Observable
 @MainActor
 final class TouchFeedback {
@@ -54,7 +51,6 @@ final class TouchFeedback {
     }
 }
 
-/// Draws `TouchFeedback`. It observes the feedback model itself, so ripples and keystrokes redraw only this layer.
 struct FeedbackLayer: View {
     let feedback: TouchFeedback
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -91,7 +87,6 @@ struct FeedbackLayer: View {
     }
 }
 
-/// A ring that expands from the touch and fades: the press registered, here.
 private struct RippleView: View {
     let secondary: Bool
     let reduceMotion: Bool
@@ -110,7 +105,6 @@ private struct RippleView: View {
     }
 }
 
-/// Fills linearly over the long-press time, because it shows time passing; when it closes, the right-click goes.
 private struct HoldRing: View {
     let reduceMotion: Bool
     @State private var progress = 0.0
@@ -131,8 +125,6 @@ private struct HoldRing: View {
     }
 }
 
-/// Round trip, picture rate, loss and stream density, live. It reads the session's stats itself, so its once-a-second
-/// update redraws only this chip.
 struct LatencyReadout: View {
     let model: SessionModel
 

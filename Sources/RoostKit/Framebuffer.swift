@@ -1,7 +1,6 @@
 import Accelerate
 import Foundation
 
-/// BGRA (32-bit little-endian, red shift 16) framebuffer that mirrors the remote screen.
 final class Framebuffer {
     private(set) var width: Int
     private(set) var height: Int
@@ -26,7 +25,6 @@ final class Framebuffer {
         return (x0, y0, x1 - x0, y1 - y0)
     }
 
-    /// Runs `body` with a vImage view of the rectangle (already clamped) inside the framebuffer.
     private func withBuffer<R>(x: Int, y: Int, w: Int, h: Int, _ body: (inout vImage_Buffer) -> R) -> R {
         pixels.withUnsafeMutableBytes { raw in
             var buffer = vImage_Buffer(
@@ -37,7 +35,6 @@ final class Framebuffer {
         }
     }
 
-    /// Copies `bytes` (rows of `w` 4-byte pixels) into the rectangle and makes it opaque.
     func blit(_ bytes: [UInt8], x: Int, y: Int, w: Int, h: Int) {
         guard let (cx, cy, cw, ch) = clamp(x: x, y: y, w: w, h: h), cx == x, cy == y else { return }
         bytes.withUnsafeBytes { src in
@@ -95,7 +92,6 @@ final class Framebuffer {
     }
 }
 
-/// Decodes ZRLE tile data (already inflated) into the framebuffer. CPIXELs are 3 bytes: B, G, R.
 enum ZRLE {
     enum Failure: Error { case truncated, badSubencoding(UInt8) }
 

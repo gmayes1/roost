@@ -3,7 +3,6 @@ import CryptoKit
 import Foundation
 import Security
 
-/// SRP-4096-SHA512-PBKDF2 client for RFB security type 33, authtype 2 (spec §1.4).
 public struct HPSRPClient: Sendable {
     public struct Challenge: Sendable, Equatable {
         public var modulus: [UInt8]
@@ -40,7 +39,6 @@ public struct HPSRPClient: Sendable {
 
     static let padLength = 512
 
-    /// Parses the S1 body (everything after the u32 total length).
     public static func parseChallenge(_ body: [UInt8]) throws -> Challenge {
         guard body.count >= 1000 else { throw Failure.challengeTooShort(body.count) }
         var r = HPByteReader(body)
@@ -57,8 +55,6 @@ public struct HPSRPClient: Sendable {
         return Challenge(modulus: modulus, generator: generator, salt: salt, serverPublic: serverPublic, iterations: iterations, options: options)
     }
 
-    /// Finds the u16 length of N: 512 or 513 bytes, followed by a one-byte generator.
-    /// The header before it is skipped by structure rather than a fixed offset, since hosts differ in the bytes ahead of it.
     static func modulusLengthOffset(_ body: [UInt8]) throws -> Int {
         for offset in 8...24 where offset + 2 <= body.count {
             let length = Int(body[offset]) << 8 | Int(body[offset + 1])
@@ -70,7 +66,6 @@ public struct HPSRPClient: Sendable {
         throw Failure.malformedChallenge("no modulus in header " + body.prefix(16).map { String(format: "%02x", $0) }.joined())
     }
 
-    /// Computes A, M1 and the session keys. `privateKey` is 64 random bytes unless a test supplies them.
     public static func prove(_ challenge: Challenge, password: String, privateKey: [UInt8]? = nil) throws -> Proof {
         let n = BigUInt(bigEndian: challenge.modulus)
         let g = BigUInt(bigEndian: challenge.generator)
@@ -103,7 +98,6 @@ public struct HPSRPClient: Sendable {
         return Proof(clientPublic: padA, m1: m1, sessionKey: key, wrapKey: wrap)
     }
 
-    /// C1: RSA-encrypted identity envelope, 654 bytes on the wire.
     public static func identityMessage(username: String, serverKeyDER: [UInt8]) throws -> [UInt8] {
         let user = Array(username.utf8)
         var inner = srpBE32(UInt32(user.count)) + user + [0, 0, 0]
@@ -114,7 +108,6 @@ public struct HPSRPClient: Sendable {
         return srpBE32(650) + body
     }
 
-    /// C2: the proof message, 1080 bytes on the wire.
     public static func proofMessage(_ proof: Proof, options: [UInt8]) -> [UInt8] {
         let clientRandom = (0..<16).map { _ in UInt8.random(in: .min ... .max) }
         var sd = srpBE16(512) + proof.clientPublic + [64] + proof.m1
@@ -143,7 +136,6 @@ public struct HPSRPClient: Sendable {
     static func sha512(_ bytes: [UInt8]) -> [UInt8] { Array(SHA512.hash(data: bytes)) }
 }
 
-/// RSA PKCS#1 v1.5 encryption with a host key given as DER SubjectPublicKeyInfo (spec §1.3).
 public enum HPRSA {
     public enum Failure: Error { case badKey, encrypt(String) }
 
@@ -163,7 +155,6 @@ public enum HPRSA {
         return [UInt8](out as Data)
     }
 
-    /// Extracts the PKCS#1 RSAPublicKey from a SubjectPublicKeyInfo; returns the input if it already is one.
     static func rsaPublicKey(fromSPKI der: [UInt8]) throws -> [UInt8] {
         var r = HPDERReader(der)
         let outer = try r.element(tag: 0x30)
@@ -203,7 +194,6 @@ struct HPDERReader {
     }
 }
 
-/// Big-endian cursor over a byte array.
 public struct HPByteReader {
     public enum Failure: Error { case truncated }
     let bytes: [UInt8]

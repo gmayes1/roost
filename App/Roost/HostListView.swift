@@ -115,7 +115,6 @@ struct HostListView: View {
         model.connect()
     }
 
-    /// Starts an editor prefilled from a Mac found on the network; the user adds the login.
     private func add(_ mac: NearbyMacs.Mac) async {
         var draft = HostDraft()
         draft.name = mac.name

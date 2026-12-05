@@ -28,14 +28,12 @@ enum HPWire {
     }
 }
 
-/// Failures raised while reading protobuf data.
 public enum HPProtobufError: Error, Equatable {
     case truncated
     case unsupportedWireType(Int)
     case varintOverflow
 }
 
-/// One decoded protobuf field; varint fields fill `varint`, other fields fill `bytes`.
 public struct HPProtobufField: Equatable, Sendable {
     public var number: Int
     public var wireType: Int
@@ -43,13 +41,11 @@ public struct HPProtobufField: Equatable, Sendable {
     public var bytes: [UInt8]
 }
 
-/// Minimal protobuf writer for varint and length-delimited fields.
 public struct HPProtobufWriter: Sendable {
     public private(set) var bytes: [UInt8] = []
 
     public init() {}
 
-    /// Appends a raw base-128 varint.
     public mutating func appendRawVarint(_ value: UInt64) {
         var remaining = value
         while remaining >= 0x80 {
@@ -59,30 +55,25 @@ public struct HPProtobufWriter: Sendable {
         bytes.append(UInt8(remaining))
     }
 
-    /// Appends already-encoded protobuf bytes unchanged.
     public mutating func appendRaw(_ encoded: [UInt8]) {
         bytes.append(contentsOf: encoded)
     }
 
-    /// Appends a varint field (wire type 0).
     public mutating func appendVarint(field: Int, _ value: UInt64) {
         appendRawVarint(UInt64(field) << 3)
         appendRawVarint(value)
     }
 
-    /// Appends a length-delimited bytes field (wire type 2).
     public mutating func appendBytes(field: Int, _ value: [UInt8]) {
         appendRawVarint(UInt64(field) << 3 | 2)
         appendRawVarint(UInt64(value.count))
         bytes.append(contentsOf: value)
     }
 
-    /// Appends a UTF-8 string field.
     public mutating func appendString(field: Int, _ value: String) {
         appendBytes(field: field, Array(value.utf8))
     }
 
-    /// Appends a nested message built by `build`.
     public mutating func appendMessage(field: Int, _ build: (inout HPProtobufWriter) -> Void) {
         var nested = HPProtobufWriter()
         build(&nested)
@@ -90,7 +81,6 @@ public struct HPProtobufWriter: Sendable {
     }
 }
 
-/// Minimal protobuf reader that iterates top-level fields.
 public struct HPProtobufReader: Sendable {
     private let data: [UInt8]
     private var position = 0
@@ -99,7 +89,6 @@ public struct HPProtobufReader: Sendable {
         self.data = data
     }
 
-    /// Returns the next field, or nil at the end of the data.
     public mutating func next() throws -> HPProtobufField? {
         guard position < data.count else { return nil }
         let key = try readVarint()
@@ -129,14 +118,12 @@ public struct HPProtobufReader: Sendable {
         }
     }
 
-    /// Reads every remaining field.
     public mutating func allFields() throws -> [HPProtobufField] {
         var fields: [HPProtobufField] = []
         while let field = try next() { fields.append(field) }
         return fields
     }
 
-    /// Reads all fields of `data`.
     public static func fields(_ data: [UInt8]) throws -> [HPProtobufField] {
         var reader = HPProtobufReader(data)
         return try reader.allFields()
@@ -158,12 +145,10 @@ public struct HPProtobufReader: Sendable {
 }
 
 extension Array where Element == HPProtobufField {
-    /// The first varint value stored under `number`.
     public func firstVarint(_ number: Int) -> UInt64? {
         first { $0.number == number && $0.wireType == 0 }?.varint
     }
 
-    /// The first length-delimited value stored under `number`.
     public func firstBytes(_ number: Int) -> [UInt8]? {
         first { $0.number == number && $0.wireType == 2 }?.bytes
     }

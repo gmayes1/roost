@@ -1,13 +1,11 @@
 import Accelerate
 import Foundation
 
-/// Failures raised while decoding a cursor store.
 public enum HPCursorError: Error, Equatable {
     case badSize
     case shortData
 }
 
-/// A decoded cursor: premultiplied BGRA pixels ready for a bgra8 texture, plus the hotspot.
 public struct HPCursorImage: Equatable, Sendable {
     public var width: Int
     public var height: Int
@@ -16,15 +14,12 @@ public struct HPCursorImage: Equatable, Sendable {
     public var bgra: [UInt8]
 }
 
-/// What a cursor rectangle did to the cache.
 public enum HPCursorUpdate: Equatable, Sendable {
     case shape(HPCursorImage)
     case miss(cacheId: UInt32)
 }
 
-/// Decoder for the 1104 cursor store payload.
 public enum HPCursorDecoder {
-    /// Inflates `compressed` into w·h·4 BGRA plus a w·h alpha plane and returns premultiplied BGRA.
     public static func decode(width: Int, height: Int, hotspotX: Int, hotspotY: Int, compressed: [UInt8]) throws -> HPCursorImage {
         guard width > 0, height > 0, width <= 4096, height <= 4096 else { throw HPCursorError.badSize }
         let pixelBytes = width * height * 4
@@ -50,7 +45,6 @@ public enum HPCursorDecoder {
     }
 }
 
-/// Cursor shapes keyed by host cache id, capped at 64 entries with least-recently-used eviction.
 public struct HPCursorCache: Sendable {
     public static let capacity = 64
 
@@ -59,15 +53,12 @@ public struct HPCursorCache: Sendable {
 
     public init() {}
 
-    /// The number of stored shapes.
     public var count: Int { images.count }
 
-    /// Looks up a stored shape without changing its recency.
     public func image(for cacheId: UInt32) -> HPCursorImage? {
         images[cacheId]
     }
 
-    /// Stores `image` under `cacheId`, evicting the least recently used entry when full.
     public mutating func store(_ image: HPCursorImage, for cacheId: UInt32) {
         if images[cacheId] != nil { order.removeAll { $0 == cacheId } }
         images[cacheId] = image
@@ -77,7 +68,6 @@ public struct HPCursorCache: Sendable {
         }
     }
 
-    /// Applies a cursor rectangle: a store decodes and caches, a select (compressedLen 0) reuses the cached shape.
     public mutating func apply(_ rectangle: HPCursorRectangle) throws -> HPCursorUpdate {
         if rectangle.compressed.isEmpty {
             guard let cached = images[rectangle.cacheId] else { return .miss(cacheId: rectangle.cacheId) }

@@ -1,10 +1,6 @@
 import CoreGraphics
 import Foundation
 
-/// Turns raw multi-touch samples on the deck into Mac trackpad actions.
-///
-/// One finger moves the pointer, a quick tap clicks, two fingers scroll or pinch to zoom, a quick two-finger tap
-/// right-clicks, and a tap followed by touching down again within `dragWindow` holds the button for a drag.
 public struct Trackpad: Sendable {
     public struct Touch: Sendable, Equatable {
         public var id: Int
@@ -24,7 +20,6 @@ public struct Trackpad: Sendable {
         case press
         case release
         case scroll(dx: Int, dy: Int)
-        /// Multiply the view's zoom by `scale`.
         case zoom(scale: CGFloat)
     }
 
@@ -45,13 +40,11 @@ public struct Trackpad: Sendable {
     private var twoFinger = TwoFinger.undecided
     private var spreadChange: CGFloat = 0
     private var parallelTravel: CGFloat = 0
-    /// Two-finger motion made while deciding between scroll and pinch, so it scrolls once the gesture is a scroll.
     private var undecidedMotion = CGSize.zero
     public var pinchThreshold: CGFloat = 12
 
     public init() {}
 
-    /// Feed the full set of touches seen at `time`. Touches marked `ended` are removed after this sample.
     public mutating func update(_ touches: [Touch], at time: TimeInterval) -> [Action] {
         var actions: [Action] = []
         let live = touches.filter { !$0.ended }
@@ -135,7 +128,6 @@ public struct Trackpad: Sendable {
         return actions
     }
 
-    /// Distance between the first two touches before and after this sample, when both were seen before.
     private func spreadRatio(_ touches: [Touch]) -> (before: CGFloat, now: CGFloat)? {
         let pair = touches.filter { !$0.ended }.prefix(2)
         guard pair.count == 2 else { return nil }

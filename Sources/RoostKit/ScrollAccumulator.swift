@@ -1,7 +1,5 @@
 import CoreGraphics
 
-/// Converts continuous scroll translation in points into whole wheel ticks, carrying the remainder.
-/// Content moving up (negative translation) scrolls the Mac down, matching the trackpad deck.
 public struct ScrollAccumulator: Sendable {
     public var step: CGFloat
     private var last = CGPoint.zero
@@ -16,7 +14,6 @@ public struct ScrollAccumulator: Sendable {
         remainder = .zero
     }
 
-    /// `translation` is the cumulative translation since the gesture began. Returns ticks for `RFBSession.scroll`.
     public mutating func ticks(for translation: CGPoint) -> (dx: Int, dy: Int) {
         let total = CGSize(
             width: translation.x - last.x + remainder.width,

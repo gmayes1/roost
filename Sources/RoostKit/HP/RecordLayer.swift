@@ -1,6 +1,5 @@
 import Foundation
 
-/// Errors from the encrypted control-channel record layer.
 public enum HPRecordError: Error, Sendable, Equatable {
     case invalidKeyMaterial
     case invalidLength(Int)
@@ -8,9 +7,7 @@ public enum HPRecordError: Error, Sendable, Equatable {
     case invalidRekeyPayload
 }
 
-/// Unwraps the host's re-key rectangle payload.
 public enum HPRekey {
-    /// Decrypts the 36-byte re-key payload with the wrap key into the content key and IV.
     public static func unwrap(payload36: [UInt8], wrapKey: [UInt8]) throws -> (contentKey: [UInt8], contentIV: [UInt8]) {
         guard payload36.count == 36, wrapKey.count == 16 else { throw HPRecordError.invalidRekeyPayload }
         let key = HPCrypto.aes128ECBDecrypt(key: wrapKey, blocks: Array(payload36[4..<20]))
@@ -19,14 +16,11 @@ public enum HPRekey {
     }
 }
 
-/// Seals control-channel messages into records for one direction.
 public struct HPRecordSealer: Sendable {
     private let key: [UInt8]
     private var iv: [UInt8]
-    /// Counter assigned to the next record.
     public private(set) var sequence: UInt32
 
-    /// Creates a sealer with the content key, content IV and starting counter.
     public init(contentKey: [UInt8], contentIV: [UInt8], sequence: UInt32 = 0) throws {
         guard contentKey.count == 16, contentIV.count == 16 else { throw HPRecordError.invalidKeyMaterial }
         key = contentKey
@@ -34,7 +28,6 @@ public struct HPRecordSealer: Sendable {
         self.sequence = sequence
     }
 
-    /// Wraps `body` into one record: u16 ctLen followed by the ciphertext.
     public mutating func seal(_ body: [UInt8]) throws -> [UInt8] {
         let padCount = (16 - (2 + body.count + 20) % 16) % 16
         let ctLen = 2 + body.count + padCount + 20
@@ -51,15 +44,12 @@ public struct HPRecordSealer: Sendable {
     }
 }
 
-/// Reassembles and opens control-channel records for one direction.
 public struct HPRecordOpener: Sendable {
     private let key: [UInt8]
     private var iv: [UInt8]
     private var buffer: [UInt8] = []
-    /// Counter expected on the next record.
     public private(set) var expected: UInt32
 
-    /// Creates an opener with the content key, content IV and starting counter.
     public init(contentKey: [UInt8], contentIV: [UInt8], expected: UInt32 = 0) throws {
         guard contentKey.count == 16, contentIV.count == 16 else { throw HPRecordError.invalidKeyMaterial }
         key = contentKey
@@ -67,7 +57,6 @@ public struct HPRecordOpener: Sendable {
         self.expected = expected
     }
 
-    /// Appends TCP bytes and returns the body of every complete record that authenticated.
     public mutating func feed(_ bytes: [UInt8]) throws -> [[UInt8]] {
         buffer += bytes
         var bodies: [[UInt8]] = []

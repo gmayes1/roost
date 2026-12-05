@@ -2,7 +2,6 @@ import CommonCrypto
 import CryptoKit
 import Foundation
 
-/// Apple Remote Desktop authentication (RFB security type 30).
 public enum ARDAuth {
     public struct Parameters: Sendable {
         public var generator: UInt16
@@ -20,7 +19,6 @@ public enum ARDAuth {
         case encryptionFailed(Int32)
     }
 
-    /// Builds the client's reply: 128 bytes of AES-128-ECB ciphertext followed by the client public key.
     public static func respond(
         to parameters: Parameters,
         username: String,

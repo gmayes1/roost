@@ -1,10 +1,4 @@
-/// Chooses the High Performance stream's backing scale from how the link is doing.
-///
-/// Fewer pixels per frame means less to encode on the Mac and fewer packets on the air, so on a busy or lossy Wi-Fi
-/// link a lower scale cuts both delay and loss. On a clean link it steps back up for sharpness. Each change resizes the
-/// Mac's virtual display and costs a fresh keyframe, so changes need a sustained reason and are spaced apart.
 public struct HPQualityGovernor: Sendable, Equatable {
-    /// Backing scales from sharpest to lightest.
     public static let scales: [Double] = [2, 1.5, 1]
 
     public private(set) var scale: Double = 2
@@ -12,16 +6,12 @@ public struct HPQualityGovernor: Sendable, Equatable {
     private var goodSeconds = 0
     private var secondsSinceChange = Int.max / 2
 
-    /// Seconds of a poor link before stepping down.
     public var degradeAfter = 3
-    /// Seconds of a clean link before stepping up.
     public var recoverAfter = 10
-    /// Minimum seconds between changes.
     public var cooldown = 15
 
     public init() {}
 
-    /// Feeds one second of stats. Returns the new scale when it should change, else nil.
     public mutating func observe(_ stats: HPLinkStats) -> Double? {
         secondsSinceChange += 1
         let rtt = stats.roundTrip.map { $0 / .seconds(1) }

@@ -1,6 +1,5 @@
 import Foundation
 
-/// A decrypted RTP packet as delivered to the video layer; `arrival` is seconds on any monotonic clock.
 public struct HPVideoPacket: Sendable, Equatable {
     public var ssrc: UInt32
     public var sequence: UInt16
@@ -9,7 +8,6 @@ public struct HPVideoPacket: Sendable, Equatable {
     public var payload: [UInt8]
     public var arrival: Double
 
-    /// Creates a packet from its RTP header fields and decrypted payload.
     public init(ssrc: UInt32, sequence: UInt16, timestamp: UInt32, marker: Bool, payload: [UInt8], arrival: Double) {
         self.ssrc = ssrc
         self.sequence = sequence
@@ -20,28 +18,22 @@ public struct HPVideoPacket: Sendable, Equatable {
     }
 }
 
-/// One HEVC NAL unit (2-byte header plus payload, no start code) with its decoding-order number.
 public struct HPNALUnit: Sendable, Equatable {
     public var bytes: [UInt8]
     public var donl: UInt16
 
-    /// Creates a NAL unit from its bytes and DONL.
     public init(bytes: [UInt8], donl: UInt16) {
         self.bytes = bytes
         self.donl = donl
     }
 
-    /// The HEVC NAL unit type (0...63), or -1 when the NAL is too short.
     public var type: Int { bytes.count < 2 ? -1 : Int((bytes[0] >> 1) & 0x3f) }
 
-    /// True for IRAP pictures (NAL types 16 through 21).
     public var isIRAP: Bool { HPParameterSets.isIRAP(nalType: type) }
 
-    /// True for video coding layer NAL units (types 0 through 31).
     public var isVCL: Bool { type >= 0 && type <= 31 }
 }
 
-/// Apple's RFC 7798 HEVC payload variant with DONL in every packet and fragment.
 public struct HPHEVCDepacketizer: Sendable {
     private struct Fragment: Sendable {
         var bytes: [UInt8]
@@ -52,15 +44,12 @@ public struct HPHEVCDepacketizer: Sendable {
 
     private var fragments: [UInt32: Fragment] = [:]
 
-    /// Creates an empty depacketizer.
     public init() {}
 
-    /// Discards any unfinished fragmentation unit for one SSRC, or for all when nil.
     public mutating func reset(ssrc: UInt32? = nil) {
         if let ssrc { fragments[ssrc] = nil } else { fragments.removeAll() }
     }
 
-    /// Consumes one packet and returns the NAL units it completes, in order.
     public mutating func depacketize(_ packet: HPVideoPacket) -> [HPNALUnit] {
         let p = packet.payload
         guard p.count >= 4 else {
@@ -133,7 +122,6 @@ public struct HPHEVCDepacketizer: Sendable {
 }
 
 extension HPVideoPacket {
-    /// Wraps a decrypted SRTP packet with its arrival time.
     public init(_ packet: HPRTPPacket, arrival: Double) {
         self.init(ssrc: packet.ssrc, sequence: packet.sequence, timestamp: packet.timestamp, marker: packet.marker, payload: packet.payload, arrival: arrival)
     }

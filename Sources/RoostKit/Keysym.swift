@@ -1,4 +1,3 @@
-/// X11 keysyms used by RFB KeyEvent messages.
 public enum Keysym {
     public static let backspace: UInt32 = 0xFF08
     public static let tab: UInt32 = 0xFF09

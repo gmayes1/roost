@@ -1,7 +1,6 @@
 import AppIntents
 import SwiftData
 
-/// A saved Mac, as Siri, Spotlight and Shortcuts see it.
 struct MacEntity: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Mac"
     static let defaultQuery = MacQuery()
@@ -32,7 +31,6 @@ struct MacQuery: EntityQuery {
     }
 }
 
-/// Opens Roost and connects to a saved Mac.
 struct ConnectToMacIntent: AppIntent {
     static let title: LocalizedStringResource = "Connect to Mac"
     static let description = IntentDescription("Opens Roost and connects to one of your Macs.")
@@ -62,7 +60,6 @@ struct RoostShortcuts: AppShortcutsProvider {
     }
 }
 
-/// Hands a Mac picked by an intent to the host list, which owns connecting.
 @Observable
 @MainActor
 final class ConnectionRequests {

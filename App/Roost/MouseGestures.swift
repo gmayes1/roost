@@ -1,8 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// A right-click from a connected mouse or trackpad. SwiftUI has no secondary-button gesture on iOS,
-/// so this bridges UITapGestureRecognizer with a secondary button mask.
 struct SecondaryClickGesture: UIGestureRecognizerRepresentable {
     let action: (CGPoint) -> Void
 
@@ -18,7 +16,6 @@ struct SecondaryClickGesture: UIGestureRecognizerRepresentable {
     }
 }
 
-/// Scroll-wheel and two-finger trackpad scrolling from a connected pointing device; touches are ignored.
 struct ScrollWheelGesture: UIGestureRecognizerRepresentable {
     let began: () -> Void
     let changed: (CGPoint) -> Void

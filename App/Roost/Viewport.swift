@@ -3,7 +3,6 @@ import RoostKit
 import SwiftUI
 import Synchronization
 
-/// Maps between view coordinates and remote framebuffer pixels for an aspect-fit, zoomed, panned display.
 nonisolated struct DisplayLayout: Sendable {
     let container: CGSize
     let remote: CGSize
@@ -21,7 +20,6 @@ nonisolated struct DisplayLayout: Sendable {
 
     var scale: CGFloat { fitScale * zoom }
 
-    /// Zooming out stops when the whole remote screen fits; in fill mode that is below 1.
     var minimumZoom: CGFloat {
         guard fill, remote.width > 0, remote.height > 0 else { return 1 }
         let x = container.width / remote.width, y = container.height / remote.height
@@ -54,7 +52,6 @@ nonisolated struct DisplayLayout: Sendable {
         DisplayLayout(container: container, remote: remote, zoom: zoom, offset: offset, fill: fill)
     }
 
-    /// How far the screen can pan from centred at this zoom.
     var panLimit: CGSize {
         CGSize(width: max(0, (displaySize.width - container.width) / 2), height: max(0, (displaySize.height - container.height) / 2))
     }
@@ -69,14 +66,7 @@ nonisolated struct DisplayLayout: Sendable {
     }
 }
 
-/// Where the remote screen sits: its zoom and pan, and the motion that settles them after a gesture.
-///
-/// Gestures write it on the main thread; the render thread reads it at each frame's presentation time, so a fling or
-/// a spring back keeps moving at the display's full rate even while the main thread is busy. While a finger is down
-/// the screen follows it exactly. When it lifts, a spring seeded with the finger's speed carries the screen to rest
-/// inside its bounds, and a new touch catches it wherever it is.
 nonisolated final class Viewport: Sendable {
-    /// Zoom is kept as its logarithm so a spring between 1× and 6× moves evenly through every level.
     @Animatable
     struct Pose: Equatable, Sendable {
         var logZoom: CGFloat
@@ -126,7 +116,6 @@ nonisolated final class Viewport: Sendable {
             DisplayLayout(container: container, remote: override ?? remote, zoom: pose.zoom, offset: pose.offset, fill: fill)
         }
 
-        /// The pose at `time`, and whether it is still moving.
         func pose(at time: CFTimeInterval) -> (Pose, Bool) {
             guard let settle else { return (pose, false) }
             let elapsed = max(0, time - settle.start)
@@ -134,7 +123,6 @@ nonisolated final class Viewport: Sendable {
             return (settle.spring.value(fromValue: settle.from, toValue: settle.to, initialVelocity: settle.velocity, time: elapsed), true)
         }
 
-        /// The nearest pose inside the zoom and pan limits.
         func resting(_ pose: Pose) -> Pose {
             let base = layout(pose)
             let zoomed = base.with(zoom: base.clampedZoom(pose.zoom))
@@ -145,20 +133,14 @@ nonisolated final class Viewport: Sendable {
     private let state = Mutex(State())
     private let changed = Mutex<ChangeHandler?>(nil)
 
-    /// The spring that carries the screen home after a fling or an overscroll; slightly lively, because a finger
-    /// threw it.
     private static let release = Spring(duration: 0.55, bounce: 0.12)
-    /// Moves the app makes on its own, such as Reset Zoom, settle without bounce.
     private static let programmatic = Spring(duration: 0.45, bounce: 0)
 
-    /// Calls `handler` after every change, from the thread that made it. The display surface sets it to wake its link.
-    /// A new owner replaces the last one.
     func onChange(owner: AnyObject, _ handler: @escaping @Sendable () -> Void) {
         let box = ChangeHandler(owner: owner, call: handler)
         changed.withLock { $0 = box }
     }
 
-    /// Removes the handler, but only if `owner` still holds it.
     func removeOnChange(owner: AnyObject) {
         changed.withLock { if $0?.isOwned(by: owner) == true { $0 = nil } }
     }
@@ -171,22 +153,16 @@ nonisolated final class Viewport: Sendable {
 
     private static var now: CFTimeInterval { CACurrentMediaTime() }
 
-    // MARK: Reading
-
-    /// The layout on screen right now, for hit testing and pointer mapping.
     var layout: DisplayLayout {
         state.withLock { state in state.layout(state.pose(at: Self.now).0) }
     }
 
     var pointer: CGPoint { state.withLock { $0.pointer } }
 
-    /// Whether a fling or spring is still moving the view at `time`.
     func isMoving(at time: CFTimeInterval) -> Bool {
         state.withLock { $0.pose(at: time).1 }
     }
 
-    /// Where to draw the screen and cursor for a frame presented at `time`. `canvas` is the size of the picture that
-    /// frame draws, which can be ahead of the size the main actor has seen during a resize.
     func placement(at time: CFTimeInterval, canvas: CGSize) -> RemoteDisplay.Placement {
         state.withLock { state in
             let (pose, _) = state.pose(at: time)
@@ -203,8 +179,6 @@ nonisolated final class Viewport: Sendable {
             return RemoteDisplay.Placement(screen: screen, cursor: cursor)
         }
     }
-
-    // MARK: Inputs
 
     func setFrame(container: CGSize, fill: Bool) {
         update { state in
@@ -229,14 +203,10 @@ nonisolated final class Viewport: Sendable {
         update { $0.pointer = point }
     }
 
-    /// The cursor image's size and hotspot in remote pixels, or `nil` to draw a fixed-size dot.
     func setCursor(_ shape: CursorShape?) {
         update { $0.cursor = shape }
     }
 
-    // MARK: Gestures
-
-    /// A finger lands: whatever is moving stops where it is, under the finger.
     func beginGesture() {
         update { state in
             let (pose, _) = state.pose(at: Self.now)
@@ -246,7 +216,6 @@ nonisolated final class Viewport: Sendable {
         }
     }
 
-    /// One-finger pan, following the finger exactly and resisting past the edges.
     func pan(by translation: CGSize) {
         update { state in
             if state.grab == nil { state.grab = (state.pose, state.layout(state.pose)) }
@@ -257,8 +226,6 @@ nonisolated final class Viewport: Sendable {
         }
     }
 
-    /// Pinch around `anchor`: the remote point under the fingers when the pinch began stays under them. Past the zoom
-    /// limits the pinch meets growing resistance instead of a wall.
     func pinch(magnification: CGFloat, anchor: CGPoint) {
         update { state in
             if state.grab == nil { state.grab = (state.pose, state.layout(state.pose)) }
@@ -280,8 +247,6 @@ nonisolated final class Viewport: Sendable {
         }
     }
 
-    /// The finger lifts. The screen keeps the finger's speed, decelerates the way a scroll view does, and springs back
-    /// inside its bounds if the fling or the drag carried it past an edge.
     func endGesture(velocity: CGSize = .zero, zoomVelocity: CGFloat = 0) {
         update { state in
             state.grab = nil
@@ -300,7 +265,6 @@ nonisolated final class Viewport: Sendable {
         }
     }
 
-    /// Zooms by `factor` around the view's centre, as the trackpad's pinch does. Small steps, no resistance.
     func zoom(by factor: CGFloat) {
         update { state in
             let (pose, _) = state.pose(at: Self.now)
@@ -311,7 +275,6 @@ nonisolated final class Viewport: Sendable {
         }
     }
 
-    /// Pans just enough to keep the pointer inside the middle of the view when zoomed in.
     func follow() {
         update { state in
             let (pose, moving) = state.pose(at: Self.now)
@@ -330,7 +293,6 @@ nonisolated final class Viewport: Sendable {
         }
     }
 
-    /// Back to the whole screen, fitted.
     func reset(animated: Bool) {
         update { state in
             let (pose, _) = state.pose(at: Self.now)
@@ -345,7 +307,6 @@ nonisolated final class Viewport: Sendable {
         }
     }
 
-    /// UIScrollView's rubber band: within the limit the value passes through; past it, each extra point moves less.
     private static func rubberBand(_ value: CGFloat, limit: CGFloat, dimension: CGFloat) -> CGFloat {
         let excess = abs(value) - limit
         guard excess > 0, dimension > 0 else { return value }

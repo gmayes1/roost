@@ -96,13 +96,10 @@ struct SessionView: View {
         .modifier(SessionFeedback(view: self))
     }
 
-    // MARK: Layouts
-
     private static let stripHeight: CGFloat = 44
 
     private var isDisplayMode: Bool { posture == .unknown || posture == .fullyOpen }
 
-    /// Open flat: the Mac fills the whole Duo, edge to edge under the toolbar, and the Mac is asked to match its shape.
     private func displayLayout() -> some View {
         GeometryReader { full in
             screenCanvas(size: full.size, fill: fillWhenOpen)
@@ -201,7 +198,6 @@ struct SessionView: View {
         .frame(width: size.width, height: size.height)
     }
 
-    /// Keys most sessions need, with arrows one tap away so the strip fits the outer screen without scrolling.
     private var keyStrip: some View {
         HStack(spacing: 6) {
             if showArrows {
@@ -236,8 +232,6 @@ struct SessionView: View {
         .accessibilityLabel(label)
     }
 
-    // MARK: Trackpad
-
     private func feedTrackpad(_ events: SpatialEventCollection, padWidth: CGFloat, screenSize: CGSize, ending: Bool = false) {
         let touches = events.filter { $0.kind == .touch }.map { event in
             Trackpad.Touch(id: event.id.hashValue, location: event.location, ended: ending || event.phase != .active)
@@ -264,8 +258,6 @@ struct SessionView: View {
             }
         }
     }
-
-    // MARK: Toolbar
 
     @ToolbarContentBuilder
     private var sessionToolbar: some ToolbarContent {
@@ -351,8 +343,6 @@ struct SessionView: View {
         model.close()
     }
 
-    // MARK: Gestures
-
     private var primaryGesture: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
@@ -426,8 +416,6 @@ struct SessionView: View {
             }
     }
 
-    /// A finger held still for half a second right-clicks there and then, with a tap of haptics, so the context menu
-    /// opens while the finger is still down instead of on lift.
     private func armLongPress(at location: CGPoint) {
         gestures.longPress?.cancel()
         gestures.longPress = Task {
@@ -441,8 +429,6 @@ struct SessionView: View {
         }
     }
 
-    /// Pinch zooms around the fingers in every mode. A pinch takes over the touch it started from: a drag in progress
-    /// is let go, and nothing clicks when the fingers lift.
     private var magnifyGesture: some Gesture {
         MagnifyGesture()
             .onChanged { value in
@@ -465,8 +451,6 @@ struct SessionView: View {
                 model.framing.endGesture(zoomVelocity: value.velocity / max(value.magnification, 0.01))
             }
     }
-
-    // MARK: Keyboard
 
     private var keyboardField: some View {
         KeyInputField(isActive: $softKeyboard) { text in
@@ -531,7 +515,6 @@ struct SessionView: View {
     }
 }
 
-/// The connecting spinner. It reads the session's stage itself, so stage updates redraw only this overlay.
 private struct ConnectingOverlay: View {
     let model: SessionModel
 
@@ -546,7 +529,6 @@ private struct ConnectingOverlay: View {
     }
 }
 
-/// Paste to and copy from the Mac. It reads the Mac's clipboard itself, so a copy on the Mac redraws only this menu.
 private struct ClipboardMenu: View {
     let model: SessionModel
 
@@ -565,8 +547,6 @@ private struct ClipboardMenu: View {
     }
 }
 
-/// On the outer screen the keys live in the right gutter instead of a strip, leaving the trackpad room. It reads the
-/// held modifiers itself, so latching one redraws only this menu.
 private struct KeysMenu: View {
     @Bindable var model: SessionModel
 
@@ -603,8 +583,6 @@ private struct KeysMenu: View {
     }
 }
 
-/// The live Mac screen and its cursor. New tiles, pointer moves and gestures reach the Metal surface directly, so
-/// this view only updates when the session starts or stops showing a picture.
 private struct RemoteScreen: View {
     let model: SessionModel
 
@@ -616,8 +594,6 @@ private struct RemoteScreen: View {
     }
 }
 
-/// Per-touch bookkeeping for the session's gestures. A plain reference, not observed state: it changes on every touch
-/// sample, and nothing on screen reads it.
 private final class GestureScratch {
     var touch: TouchTracking?
     var pinching = false
@@ -635,8 +611,6 @@ private struct TouchTracking {
     var rightClicked = false
 }
 
-/// A sticky modifier key. It reads the held modifiers itself, so it stays current inside the keyboard's
-/// accessory, which SwiftUI hosts outside the session view.
 private struct ModifierToggle: View {
     let model: SessionModel
     let title: String
@@ -670,7 +644,6 @@ private struct KeyButton: View {
     }
 }
 
-/// The key row above the on-screen keyboard.
 private struct KeyboardAccessory: View {
     let model: SessionModel
 
@@ -693,7 +666,6 @@ private struct KeyboardAccessory: View {
     }
 }
 
-/// Says which kind of session is running, how fast it is drawing, and why High Performance wasn't used.
 private struct ConnectionBadge: View {
     let model: SessionModel
 
@@ -729,7 +701,6 @@ private struct ConnectionBadge: View {
     }
 }
 
-/// Always-visible bolt: shows whether High Performance is running and turns it on or off for this Mac.
 private struct PerformanceButton: View {
     let model: SessionModel
     let showInfo: () -> Void
@@ -807,8 +778,6 @@ struct TrackpadTip: Tip {
     var rules: [Rule] { #Rule(Self.$used) { $0 == false } }
 }
 
-
-/// Hosts the Picture in Picture layer under the Metal surface, so PiP can start from the live screen.
 private struct PictureInPictureLayer: UIViewRepresentable {
     let pip: PictureInPicture
 
@@ -838,7 +807,6 @@ private struct PictureInPictureLayer: UIViewRepresentable {
     }
 }
 
-/// Haptics and reactions to posture, scene and resize changes, kept apart so the body type-checks quickly.
 private struct SessionFeedback: ViewModifier {
     let view: SessionView
     @Environment(\.scenePhase) private var scenePhase
