@@ -1,15 +1,12 @@
 import Compression
 import Foundation
 
-/// Failures raised by the zlib helpers.
 public enum HPZlibError: Error, Equatable {
     case compressFailed
     case decodeFailed
 }
 
-/// RFC 1950 zlib compression and whole-buffer inflation built on the Compression framework's raw deflate.
 public enum HPZlib {
-    /// The Adler-32 checksum of `data`.
     public static func adler32(_ data: [UInt8]) -> UInt32 {
         var a: UInt32 = 1
         var b: UInt32 = 0
@@ -27,7 +24,6 @@ public enum HPZlib {
         return b << 16 | a
     }
 
-    /// Wraps `data` in a zlib stream: 2-byte header, raw deflate, big-endian Adler-32.
     public static func compress(_ data: [UInt8]) throws -> [UInt8] {
         var output: [UInt8] = [0x78, 0x9c]
         if data.isEmpty {
@@ -53,14 +49,12 @@ public enum HPZlib {
         return output
     }
 
-    /// Inflates a zlib stream that may be sync-flushed and may lack its end marker and trailer.
     public static func inflate(_ data: [UInt8]) throws -> [UInt8] {
         let inflater = HPInflater()
         return try inflater.inflate(data)
     }
 }
 
-/// Incremental zlib inflater that tolerates sync-flushed streams without an end marker.
 public final class HPInflater {
     private var stream = compression_stream(
         dst_ptr: UnsafeMutablePointer<UInt8>(bitPattern: 1)!, dst_size: 0,
@@ -76,7 +70,6 @@ public final class HPInflater {
         if started { compression_stream_destroy(&stream) }
     }
 
-    /// Feeds more compressed bytes and returns the bytes that became available.
     public func inflate(_ input: [UInt8]) throws -> [UInt8] {
         if finished { return [] }
         var source = input[...]

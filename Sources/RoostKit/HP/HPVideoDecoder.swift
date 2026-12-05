@@ -3,20 +3,17 @@ import CoreVideo
 import Foundation
 import VideoToolbox
 
-/// A decoded tile picture and its decoded height, which is the tile slot height.
 public struct HPDecodedFrame: Sendable {
     public let tile: Int
     public let pixelBuffer: CVReadOnlyPixelBuffer
     public let height: Int
 }
 
-/// What one submission produced, in decode order.
 public enum HPDecoderOutput {
     case frame(HPDecodedFrame)
     case problem(HPDecoderProblem)
 }
 
-/// A decode-side problem the caller should answer with a keyframe request.
 public enum HPDecoderProblem: Sendable, Equatable {
     case missingParameterSets(tile: Int)
     case decodeFailed(tile: Int, status: OSStatus)
@@ -25,16 +22,13 @@ public enum HPDecoderProblem: Sendable, Equatable {
     case sessionCreationFailed(status: OSStatus)
 }
 
-/// One position in the stacked canvas: tile `index` covers `height` visible rows from `originY`.
 public struct HPTileSlot: Sendable, Equatable {
     public var index: Int
     public var originY: Int
     public var height: Int
 }
 
-/// The tile stacking rule: tile i starts at row i × slotHeight and the last tile is clipped to the canvas.
 public enum HPTileStacking {
-    /// Placement of every tile for a decoded slot height and canvas height.
     public static func slots(tileCount: Int, slotHeight: Int, canvasHeight: Int) -> [HPTileSlot] {
         (0 ..< max(tileCount, 0)).map { i in
             let origin = i * slotHeight
@@ -42,7 +36,6 @@ public enum HPTileStacking {
         }
     }
 
-    /// Inferred slot height roundUp16(ceil(canvasHeight / tileCount)); prefer the real decoded height.
     public static func inferredSlotHeight(canvasHeight: Int, tileCount: Int) -> Int {
         guard tileCount > 0 else { return 0 }
         let tile = (canvasHeight + tileCount - 1) / tileCount
@@ -50,11 +43,7 @@ public enum HPTileStacking {
     }
 }
 
-/// One VideoToolbox session shared by all tiles, fed length-prefixed VCL NAL units. Frames decode asynchronously
-/// in real-time mode; each `submit` waits once for everything it queued, so it still returns the pictures and
-/// problems it produced, in order, on the caller's isolation.
 public final class HPVideoDecoder {
-    /// Pixel format requested from VideoToolbox: 4:4:4 bi-planar full range ('444f').
     public static let pixelFormat = kCVPixelFormatType_444YpCbCr8BiPlanarFullRange
 
     public private(set) var parameterSets = HPParameterSets()
@@ -87,12 +76,10 @@ public final class HPVideoDecoder {
         if let session { VTDecompressionSessionInvalidate(session) }
     }
 
-    /// Marks a gap: nothing is decoded until the next IRAP on tile 0.
     public func noteGap() {
         isWaitingForIRAP = true
     }
 
-    /// Drops the session and parameter sets and waits for a fresh IRAP.
     public func reset() {
         invalidateSession()
         parameterSets = HPParameterSets()
@@ -100,13 +87,11 @@ public final class HPVideoDecoder {
         isWaitingForIRAP = true
     }
 
-    /// Decodes the NAL units of one access unit in order.
     @discardableResult
     public func submit(_ unit: HPAccessUnit) -> [HPDecoderOutput] {
         submit([unit])
     }
 
-    /// Decodes several access units, letting the hardware work on all of them before waiting once.
     @discardableResult
     public func submit(_ units: [HPAccessUnit]) -> [HPDecoderOutput] {
         outputs.removeAll(keepingCapacity: true)
@@ -115,7 +100,6 @@ public final class HPVideoDecoder {
         return outputs
     }
 
-    /// Decodes NAL units for a tile: parameter sets update the cache, each VCL NAL is its own sample.
     @discardableResult
     public func submit(nals: [HPNALUnit], tile: Int) -> [HPDecoderOutput] {
         outputs.removeAll(keepingCapacity: true)
@@ -140,9 +124,6 @@ public final class HPVideoDecoder {
         }
     }
 
-    /// Waits for every queued frame and turns the results into outputs in submission order. After a failure the
-    /// frames queued behind it are dropped until one that restarts decoding (an IRAP on tile 0), matching what a
-    /// synchronous decoder would have accepted.
     private func finishPending() {
         guard !pending.isEmpty else { return }
         if let session { VTDecompressionSessionWaitForAsynchronousFrames(session) }
@@ -170,7 +151,6 @@ public final class HPVideoDecoder {
         pending.removeAll(keepingCapacity: true)
     }
 
-    /// Reports a problem found before decoding, after the results of everything queued ahead of it.
     private func report(_ problem: HPDecoderProblem) {
         finishPending()
         outputs.append(.problem(problem))

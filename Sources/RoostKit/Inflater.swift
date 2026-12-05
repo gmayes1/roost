@@ -1,7 +1,6 @@
 import Compression
 import Foundation
 
-/// Streaming zlib decoder for the single deflate stream that spans every ZRLE rectangle of a session.
 final class Inflater {
     enum Failure: Error { case initFailed, decodeFailed }
 

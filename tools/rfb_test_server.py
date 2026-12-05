@@ -11,7 +11,6 @@ CREDS = json.load(open(os.path.join(HERE, "test-credentials.json")))
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 5999
 W, H = 640, 400
 
-# RFC 3526 4096-bit MODP group, generator 5 like macOS Screen Sharing.
 PRIME = int(
     "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A08798E3404DD"
     "EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED"
@@ -26,14 +25,12 @@ PRIME = int(
     "93B4EA988D8FDDC186FFB7DC90A6C08F4DF435C934063199FFFFFFFFFFFFFFFF", 16)
 KEYLEN = 512
 
-
 def pixel(x, y, W=W, H=H):
     if 40 <= x < 200 and 40 <= y < 120:
-        return (0x20, 0x40, 0xE0)  # B, G, R: a red block
+        return (0x20, 0x40, 0xE0)
     if y >= H - 40:
         return (0x30, 0x30, 0x30)
     return (x * 255 // W, y * 255 // H, 0x80)
-
 
 def screen_bgrx():
     out = bytearray()
@@ -42,7 +39,6 @@ def screen_bgrx():
             b, g, r = pixel(x, y, W, H)
             out += bytes((b, g, r, 0))
     return out
-
 
 def zrle_payload(W=W, H=H):
     data = bytearray()
@@ -85,7 +81,6 @@ def zrle_payload(W=W, H=H):
                 flush()
     return data
 
-
 def recv(conn, n):
     b = b""
     while len(b) < n:
@@ -95,12 +90,10 @@ def recv(conn, n):
         b += chunk
     return b
 
-
 def aes_ecb_decrypt(data, key):
     return subprocess.run(
         ["openssl", "enc", "-d", "-aes-128-ecb", "-nopad", "-K", key.hex()],
         input=data, capture_output=True, check=True).stdout
-
 
 def handle(conn):
     W, H = globals()['W'], globals()['H']
@@ -198,7 +191,6 @@ def handle(conn):
             print("UNKNOWN", t, flush=True)
             return
 
-
 def main():
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -215,7 +207,6 @@ def main():
             finally:
                 c.close()
         threading.Thread(target=run, daemon=True).start()
-
 
 if __name__ == "__main__":
     main()

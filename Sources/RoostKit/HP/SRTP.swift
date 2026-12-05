@@ -3,22 +3,16 @@ import CryptoKit
 import Foundation
 import Synchronization
 
-/// Errors from SRTP key setup.
 public enum HPSRTPError: Error, Sendable, Equatable {
     case invalidMasterBlob(Int)
 }
 
-/// Session keys derived from a 46-byte master key and salt blob (RFC 3711 section 4.3).
 public struct HPSRTPSessionKeys: Sendable, Equatable {
-    /// 32-byte AES-256 cipher key.
     public let cipherKey: [UInt8]
-    /// 20-byte HMAC-SHA1 key.
     public let authKey: [UInt8]
-    /// 14-byte session salt.
     public let salt: [UInt8]
     fileprivate let cipher: HPSRTPCipher
 
-    /// Derives the SRTP (labels 0 to 2) or SRTCP (labels 3 to 5) key set.
     public init(masterBlob: [UInt8], rtcp: Bool) throws {
         guard masterBlob.count == 46 else { throw HPSRTPError.invalidMasterBlob(masterBlob.count) }
         let masterKey = Array(masterBlob[..<32])
@@ -53,9 +47,6 @@ public struct HPSRTPSessionKeys: Sendable, Equatable {
     }
 }
 
-/// The AES-256 key schedule and keyed HMAC-SHA1 of one session key set, built once and reused for every packet.
-/// AES-CTR runs as one ECB pass over the counter blocks followed by an XOR; the lock covers the shared cryptor
-/// and its scratch space, so copies of the keys on different threads stay safe.
 final class HPSRTPCipher: @unchecked Sendable {
     private struct State {
         let cryptor: CCCryptorRef
@@ -83,14 +74,12 @@ final class HPSRTPCipher: @unchecked Sendable {
         state.withLock { _ = CCCryptorRelease($0.cryptor) }
     }
 
-    /// Truncated HMAC-SHA1 tag over `parts`, in order.
     func tag(_ parts: UnsafeRawBufferPointer...) -> [UInt8] {
         var mac = mac
         for part in parts { mac.update(data: part) }
         return Array(mac.finalize()).prefix(hpTagLength).map { $0 }
     }
 
-    /// Checks a received tag in constant time.
     func verify(_ parts: UnsafeRawBufferPointer..., against tag: UnsafeRawBufferPointer) -> Bool {
         var mac = mac
         for part in parts { mac.update(data: part) }
@@ -101,8 +90,6 @@ final class HPSRTPCipher: @unchecked Sendable {
         return diff == 0
     }
 
-    /// XORs `data` with the AES-256-CTR keystream that starts at the 16-byte counter block `iv`,
-    /// incrementing its low 64 bits as a big-endian integer, as CommonCrypto's CTR mode does.
     func ctr(iv: [UInt8], data: UnsafeRawBufferPointer) -> [UInt8] {
         guard !data.isEmpty else { return [] }
         precondition(iv.count == 16)
@@ -147,26 +134,16 @@ final class HPSRTPCipher: @unchecked Sendable {
     }
 }
 
-/// A decrypted RTP packet.
 public struct HPRTPPacket: Sendable, Equatable {
-    /// Marker bit.
     public var marker: Bool
-    /// Payload type.
     public var payloadType: UInt8
-    /// Sequence number.
     public var sequence: UInt16
-    /// RTP timestamp.
     public var timestamp: UInt32
-    /// Synchronisation source.
     public var ssrc: UInt32
-    /// Rollover counter the packet authenticated under.
     public var rollover: UInt32
-    /// Header bytes in clear, including any CSRC list and extension.
     public var header: [UInt8]
-    /// Decrypted payload.
     public var payload: [UInt8]
 
-    /// Rollover counter and sequence number as one 48-bit index.
     public var extendedSequence: UInt64 { UInt64(rollover) << 16 | UInt64(sequence) }
 }
 
@@ -186,23 +163,15 @@ private func hpSRTPCrypt(keys: HPSRTPSessionKeys, ssrc: UInt32, index: UInt64, p
     keys.cipher.ctr(iv: keys.iv(ssrc: ssrc, indexOffset: 8, index: index, indexBytes: 6), data: payload)
 }
 
-/// Protects outgoing RTP packets with AES_256_CM_HMAC_SHA1_80.
 public struct HPSRTPSender: Sendable {
     private let keys: HPSRTPSessionKeys
-    /// Synchronisation source written into every packet.
     public let ssrc: UInt32
-    /// Payload type written into every packet.
     public let payloadType: UInt8
-    /// Sequence number of the next packet.
     public private(set) var sequence: UInt16
-    /// Rollover counter of the next packet.
     public private(set) var rollover: UInt32
-    /// RTP timestamp of the next packet.
     public private(set) var timestamp: UInt32
-    /// Amount added to the timestamp after each packet.
     public let timestampIncrement: UInt32
 
-    /// Creates a sender from a 46-byte master blob and initial packet state.
     public init(
         masterBlob: [UInt8], ssrc: UInt32, payloadType: UInt8, sequence: UInt16 = 0,
         rollover: UInt32 = 0, timestamp: UInt32 = 0, timestampIncrement: UInt32 = 0
@@ -216,7 +185,6 @@ public struct HPSRTPSender: Sendable {
         self.timestampIncrement = timestampIncrement
     }
 
-    /// Builds and protects the next packet, then advances sequence, rollover and timestamp.
     public mutating func protect(payload: [UInt8], marker: Bool = false) -> [UInt8] {
         var header: [UInt8] = [0x80, (marker ? 0x80 : 0) | (payloadType & 0x7f)]
         header += hpBigEndian(sequence)
@@ -235,7 +203,6 @@ public struct HPSRTPSender: Sendable {
     }
 }
 
-/// Authenticates and decrypts incoming SRTP packets with per-SSRC rollover tracking.
 public struct HPSRTPReceiver: Sendable {
     private struct Stream: Sendable {
         var rollover: UInt32
@@ -245,17 +212,14 @@ public struct HPSRTPReceiver: Sendable {
     private let keys: HPSRTPSessionKeys
     private var streams: [UInt32: Stream] = [:]
 
-    /// Creates a receiver from a 46-byte master blob.
     public init(masterBlob: [UInt8]) throws {
         keys = try HPSRTPSessionKeys(masterBlob: masterBlob, rtcp: false)
     }
 
-    /// Extended sequence (rollover and sequence) of the highest packet accepted for `ssrc`.
     public func extendedSequence(ssrc: UInt32) -> UInt64? {
         streams[ssrc].map { UInt64($0.rollover) << 16 | UInt64($0.highest) }
     }
 
-    /// Returns the decrypted packet, or nil when the packet is malformed or fails authentication.
     public mutating func unprotect(_ packet: [UInt8]) -> HPRTPPacket? {
         guard let headerLength = hpRTPHeaderLength(packet), packet.count >= headerLength + hpTagLength else { return nil }
         let sequence = UInt16(packet[2]) << 8 | UInt16(packet[3])
@@ -303,19 +267,15 @@ public struct HPSRTPReceiver: Sendable {
     }
 }
 
-/// Protects outgoing RTCP with one shared SRTCP index counter and the E bit set.
 public struct HPSRTCPSender: Sendable {
     private let keys: HPSRTPSessionKeys
-    /// Index assigned to the next packet.
     public private(set) var index: UInt32
 
-    /// Creates a sender from a 46-byte master blob.
     public init(masterBlob: [UInt8], index: UInt32 = 0) throws {
         keys = try HPSRTPSessionKeys(masterBlob: masterBlob, rtcp: true)
         self.index = index & 0x7fff_ffff
     }
 
-    /// Protects one RTCP packet or compound packet whose sender SSRC is at offset 4.
     public mutating func protect(_ rtcp: [UInt8]) -> [UInt8] {
         precondition(rtcp.count >= 8, "RTCP packet shorter than its header")
         let ssrc = rtcp[4...7].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
@@ -327,16 +287,13 @@ public struct HPSRTCPSender: Sendable {
     }
 }
 
-/// Authenticates and decrypts incoming SRTCP.
 public struct HPSRTCPReceiver: Sendable {
     private let keys: HPSRTPSessionKeys
 
-    /// Creates a receiver from a 46-byte master blob.
     public init(masterBlob: [UInt8]) throws {
         keys = try HPSRTPSessionKeys(masterBlob: masterBlob, rtcp: true)
     }
 
-    /// Returns the plaintext RTCP, or nil when the packet is malformed or fails authentication.
     public func unprotect(_ packet: [UInt8]) -> [UInt8]? {
         guard packet.count >= 8 + 4 + hpTagLength else { return nil }
         let authentic = packet.withUnsafeBytes { bytes in
@@ -355,14 +312,12 @@ public struct HPSRTCPReceiver: Sendable {
     }
 }
 
-/// What a UDP datagram on the media ports contains.
 public enum HPDatagramKind: Sendable, Equatable {
     case rtcp
     case rtp
     case invalid
 }
 
-/// One report block of an RTCP receiver report.
 public struct HPRTCPReportBlock: Sendable, Equatable {
     public var ssrc: UInt32
     public var fractionLost: UInt8
@@ -372,7 +327,6 @@ public struct HPRTCPReportBlock: Sendable, Equatable {
     public var lastSenderReport: UInt32
     public var delaySinceLastSenderReport: UInt32
 
-    /// Creates a report block; `cumulativeLost` keeps its low 24 bits.
     public init(
         ssrc: UInt32, fractionLost: UInt8, cumulativeLost: UInt32, extendedHighestSequence: UInt32,
         jitter: UInt32, lastSenderReport: UInt32, delaySinceLastSenderReport: UInt32
@@ -387,21 +341,17 @@ public struct HPRTCPReportBlock: Sendable, Equatable {
     }
 }
 
-/// Builders for the RTCP packets the viewer sends.
 public enum HPRTCP {
-    /// Classifies a datagram: RTCP when the second byte is 200 to 207, otherwise RTP when it parses as a version 2 header.
     public static func classify(_ datagram: [UInt8]) -> HPDatagramKind {
         guard datagram.count >= 2 else { return .invalid }
         if (200...207).contains(datagram[1]) { return .rtcp }
         return datagram.count >= 12 && datagram[0] >> 6 == 2 ? .rtp : .invalid
     }
 
-    /// Receiver report with no blocks.
     public static func emptyReceiverReport(senderSSRC: UInt32) -> [UInt8] {
         [0x80, 0xc9, 0x00, 0x01] + hpBigEndian(senderSSRC)
     }
 
-    /// Receiver report carrying up to 31 report blocks.
     public static func receiverReport(senderSSRC: UInt32, blocks: [HPRTCPReportBlock]) -> [UInt8] {
         precondition(blocks.count <= 31, "RC is a 5-bit field")
         var out: [UInt8] = [0x80 | UInt8(blocks.count), 0xc9]
@@ -419,13 +369,11 @@ public enum HPRTCP {
         return out
     }
 
-    /// Sender report with no blocks and the given NTP and RTP timestamps.
     public static func emptySenderReport(senderSSRC: UInt32, ntpSeconds: UInt32, ntpFraction: UInt32, rtpTimestamp: UInt32) -> [UInt8] {
         [0x80, 0xc8, 0x00, 0x06] + hpBigEndian(senderSSRC) + hpBigEndian(ntpSeconds) + hpBigEndian(ntpFraction)
             + hpBigEndian(rtpTimestamp) + [UInt8](repeating: 0, count: 8)
     }
 
-    /// The middle 32 bits of an NTP timestamp (16.16 seconds), the unit RTCP uses for LSR and DLSR.
     public static func ntpMiddle(_ date: Date) -> UInt32 {
         let unix = date.timeIntervalSince1970
         let seconds = UInt64(Int64(unix.rounded(.down)) + 2_208_988_800)
@@ -433,9 +381,6 @@ public enum HPRTCP {
         return UInt32(truncatingIfNeeded: (seconds & 0xffff) << 16 | fraction)
     }
 
-    /// The round trip from a host RTCP packet (SR or RR, alone or compound) that carries a report block about
-    /// `ssrc`: now − LSR − DLSR (RFC 3550 §6.4.1). Nil when no block echoes one of our sender reports, or when the
-    /// result is not between 0 and 1 second.
     public static func roundTrip(in packet: [UInt8], about ssrc: UInt32, receivedAt now: UInt32) -> Double? {
         var offset = 0
         while offset + 8 <= packet.count {
@@ -461,7 +406,6 @@ public enum HPRTCP {
         return nil
     }
 
-    /// Sender report stamped from the wall clock, with the RTP timestamp at 90 kHz.
     public static func emptySenderReport(senderSSRC: UInt32, now: Date = Date()) -> [UInt8] {
         let unix = now.timeIntervalSince1970
         let seconds = unix.rounded(.down)
@@ -472,22 +416,18 @@ public enum HPRTCP {
             rtpTimestamp: UInt32(truncatingIfNeeded: Int64(seconds) * 90_000))
     }
 
-    /// AVPF Full Intra Request (PT 206, FMT 4).
     public static func fullIntraRequest(senderSSRC: UInt32, targetSSRC: UInt32, sequence: UInt8) -> [UInt8] {
         [0x84, 0xce, 0x00, 0x04] + hpBigEndian(senderSSRC) + [0, 0, 0, 0] + hpBigEndian(targetSSRC) + [sequence, 0, 0, 0]
     }
 
-    /// Picture Loss Indication (PT 206, FMT 1).
     public static func pictureLossIndication(senderSSRC: UInt32, targetSSRC: UInt32) -> [UInt8] {
         [0x81, 0xce, 0x00, 0x02] + hpBigEndian(senderSSRC) + hpBigEndian(targetSSRC)
     }
 
-    /// Legacy RFC 2032 FIR (PT 192).
     public static func legacyFIR(targetSSRC: UInt32) -> [UInt8] {
         [0x80, 0xc0, 0x00, 0x01] + hpBigEndian(targetSSRC)
     }
 
-    /// Generic NACK for the lost sequence numbers, packed into pid and bitmask entries.
     public static func genericNACK(senderSSRC: UInt32, mediaSSRC: UInt32, lost: [UInt16]) -> [UInt8] {
         guard let first = lost.first else { return [] }
         var entries: [(pid: UInt16, blp: UInt16)] = []
@@ -505,17 +445,14 @@ public enum HPRTCP {
         return out
     }
 
-    /// Compound packet: empty receiver report followed by a generic NACK.
     public static func nackCompound(senderSSRC: UInt32, mediaSSRC: UInt32, lost: [UInt16]) -> [UInt8] {
         emptyReceiverReport(senderSSRC: senderSSRC) + genericNACK(senderSSRC: senderSSRC, mediaSSRC: mediaSSRC, lost: lost)
     }
 
-    /// Long-term-reference acknowledgement APP packet (PT 204, name word 5) carrying the DONL.
     public static func ltrAck(senderSSRC: UInt32, donl: UInt32) -> [UInt8] {
         [0x80, 0xcc, 0x00, 0x03] + hpBigEndian(senderSSRC) + hpBigEndian(5 as UInt32) + hpBigEndian(donl)
     }
 
-    /// Default keyframe request: empty RR, AVPF FIR, PLI and legacy FIR for one target.
     public static func keyframeRequest(senderSSRC: UInt32, targetSSRC: UInt32, firSequence: UInt8) -> [UInt8] {
         emptyReceiverReport(senderSSRC: senderSSRC)
             + fullIntraRequest(senderSSRC: senderSSRC, targetSSRC: targetSSRC, sequence: firSequence)

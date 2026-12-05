@@ -1,6 +1,5 @@
 import Foundation
 
-/// One tile's access unit: the NAL units of one (SSRC, RTP timestamp) group.
 public struct HPAccessUnit: Sendable, Equatable {
     public var tile: Int
     public var ssrc: UInt32
@@ -10,36 +9,30 @@ public struct HPAccessUnit: Sendable, Equatable {
     public var firstSequence: UInt16
     public var lastSequence: UInt16
 
-    /// True when the unit contains an IRAP picture.
     public var isIRAP: Bool { nals.contains { $0.isIRAP } }
 
-    /// Decode order across tiles: DONL in serial arithmetic, ties broken by tile index.
     public static func precedes(_ a: HPAccessUnit, _ b: HPAccessUnit) -> Bool {
         if a.donl != b.donl { return Int16(bitPattern: a.donl &- b.donl) < 0 }
         return a.tile < b.tile
     }
 }
 
-/// Why an access unit was given up.
 public enum HPLossReason: Sendable, Equatable {
     case incompleteUnit
     case discontinuity
 }
 
-/// A loss on one tile that the caller should answer with a keyframe request.
 public struct HPLossEvent: Sendable, Equatable {
     public var tile: Int
     public var ssrc: UInt32
     public var reason: HPLossReason
 }
 
-/// Ready access units in decode order plus the losses found since the last collection.
 public struct HPAccessUnitBatch: Sendable, Equatable {
     public var units: [HPAccessUnit] = []
     public var losses: [HPLossEvent] = []
 }
 
-/// Groups packets into access units per SSRC, checks completeness and orders units across tiles.
 public struct HPAccessUnitAssembler: Sendable {
     private struct Pending: Sendable {
         var packets: [UInt16: HPVideoPacket] = [:]
@@ -65,20 +58,17 @@ public struct HPAccessUnitAssembler: Sendable {
     private var ready: [HPAccessUnit] = []
     private var losses: [HPLossEvent] = []
 
-    /// Creates an assembler; `hold` is how long an incomplete unit waits for late packets.
     public init(tileIndexes: [UInt32: Int] = [:], hold: Double = 0.075) {
         self.tileIndexes = tileIndexes
         self.hold = hold
     }
 
-    /// Forgets all buffered packets and sequence state.
     public mutating func reset() {
         streams.removeAll()
         ready.removeAll()
         losses.removeAll()
     }
 
-    /// Adds one packet; packets from SSRCs without a tile index are ignored.
     public mutating func ingest(_ packet: HPVideoPacket) {
         guard tileIndexes[packet.ssrc] != nil else { return }
         var stream = streams[packet.ssrc] ?? Stream()
@@ -92,7 +82,6 @@ public struct HPAccessUnitAssembler: Sendable {
         complete(ssrc: packet.ssrc)
     }
 
-    /// Expires held units and returns completed units in decode order with any losses.
     public mutating func collect(now: Double) -> HPAccessUnitBatch {
         for ssrc in streams.keys.sorted() {
             expire(ssrc: ssrc, now: now)
@@ -169,7 +158,6 @@ public struct HPAccessUnitAssembler: Sendable {
     }
 }
 
-/// Why a keyframe is being requested.
 public enum HPKeyframeReason: Sendable, Equatable {
     case incompleteUnit
     case decoderRejected
@@ -180,7 +168,6 @@ public enum HPKeyframeReason: Sendable, Equatable {
     case stall
 }
 
-/// Rate limits and quiet suppression for keyframe requests, with time supplied by the caller.
 public struct HPKeyframePolicy: Sendable {
     public var perTileInterval: Double
     public var quietThreshold: Double
@@ -192,7 +179,6 @@ public struct HPKeyframePolicy: Sendable {
     private var lastPacket: Double?
     private var lastStallRequest: Double?
 
-    /// Creates a policy with the spec's defaults (500 ms per tile, 1.5 s quiet, 3 s stall, 8 s reset).
     public init(
         perTileInterval: Double = 0.5,
         quietThreshold: Double = 1.5,
@@ -207,18 +193,15 @@ public struct HPKeyframePolicy: Sendable {
         self.decoderResetThreshold = decoderResetThreshold
     }
 
-    /// Records that a video packet arrived.
     public mutating func noteVideoPacket(at now: Double) {
         lastPacket = now
     }
 
-    /// True when no video packet has arrived for the quiet threshold, so requests are pointless.
     public func isQuiet(at now: Double) -> Bool {
         guard let lastPacket else { return true }
         return now - lastPacket >= quietThreshold
     }
 
-    /// Returns the tiles that may be asked for a keyframe now; empty when quiet or rate limited.
     public mutating func request(tiles: [Int], reason: HPKeyframeReason, at now: Double) -> [Int] {
         guard !isQuiet(at: now) else { return [] }
         var granted: [Int] = []
@@ -230,7 +213,6 @@ public struct HPKeyframePolicy: Sendable {
         return granted
     }
 
-    /// Requests every tile when no picture has been shown for the stall threshold while packets still flow.
     public mutating func pollStall(now: Double, lastPicture: Double, tileCount: Int) -> [Int] {
         guard now - lastPicture >= stallThreshold, !isQuiet(at: now) else { return [] }
         if let lastStallRequest, now - lastStallRequest < stallRepeat { return [] }
@@ -238,12 +220,10 @@ public struct HPKeyframePolicy: Sendable {
         return request(tiles: Array(0 ..< tileCount), reason: .stall, at: now)
     }
 
-    /// True when the decoder should be reset because no picture appeared for the reset threshold.
     public func shouldResetDecoder(now: Double, lastPicture: Double) -> Bool {
         now - lastPicture >= decoderResetThreshold && !isQuiet(at: now)
     }
 
-    /// Forgets all rate-limit and activity state.
     public mutating func reset() {
         lastRequest.removeAll()
         lastPacket = nil

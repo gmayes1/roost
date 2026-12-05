@@ -21,10 +21,6 @@ vertex QuadOut quadVertex(uint vid [[vertex_id]], constant QuadUniforms &u [[buf
     return out;
 }
 
-// One filter for every zoom, so nothing pops as the scale changes.
-// Magnified, each source pixel stays a crisp square with only its edges antialiased.
-// Shrunk, the footprint of the output pixel is averaged with up to 4×4 bilinear taps, so text doesn't shimmer
-// while the screen pans or zooms.
 fragment float4 screenFragment(QuadOut in [[stage_in]], texture2d<float> image [[texture(0)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     float2 size = float2(image.get_width(), image.get_height());

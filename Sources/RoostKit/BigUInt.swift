@@ -1,7 +1,5 @@
 import Foundation
 
-/// Fixed-purpose unsigned big integer for finite-field Diffie-Hellman.
-/// Limbs are little-endian UInt64.
 struct BigUInt: Equatable, Sendable {
     var limbs: [UInt64]
 
@@ -64,7 +62,6 @@ struct BigUInt: Equatable, Sendable {
         return 0
     }
 
-    /// self^exponent mod modulus, using Montgomery multiplication. Modulus must be odd.
     func power(_ exponent: BigUInt, modulus: BigUInt) -> BigUInt {
         let context = Montgomery(modulus: modulus)
         var result = context.one
@@ -148,7 +145,6 @@ private struct Montgomery {
         Montgomery.multiply(a, b, modulus: modulus, inverse: inverse)
     }
 
-    /// CIOS Montgomery product a * b * R^-1 mod n.
     static func multiply(_ a: [UInt64], _ b: [UInt64], modulus n: [UInt64], inverse: UInt64) -> [UInt64] {
         let s = n.count
         var t = [UInt64](repeating: 0, count: s + 2)
@@ -198,7 +194,6 @@ private struct Montgomery {
 }
 
 extension BigUInt {
-    /// Slow reduction by shift-and-subtract; used only for out-of-range inputs.
     static func reduce(_ value: BigUInt, modulus: BigUInt) -> BigUInt {
         var remainder = [UInt64](repeating: 0, count: modulus.limbs.count + 1)
         let modulusPadded = modulus.limbs + [0]
@@ -240,7 +235,6 @@ extension BigUInt {
         return BigUInt(limbs: out)
     }
 
-    /// `lhs - rhs`, which must not be negative.
     static func - (lhs: BigUInt, rhs: BigUInt) -> BigUInt {
         precondition(!(lhs < rhs), "BigUInt subtraction underflow")
         var out = lhs.limbs

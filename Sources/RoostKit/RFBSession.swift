@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 
-/// A remote cursor shape sent with the Cursor pseudo-encoding: premultiplied BGRA rows.
 public struct RemoteCursor: Sendable {
     public var width: Int
     public var height: Int
@@ -16,7 +15,6 @@ public struct RemoteCursor: Sendable {
     }
 }
 
-/// A changed region of the remote screen: BGRX rows of `width * 4` bytes.
 public struct DirtyRect: Sendable {
     public var x: Int
     public var y: Int
@@ -25,7 +23,6 @@ public struct DirtyRect: Sendable {
     public var pixels: [UInt8]
 }
 
-/// The screen size after a framebuffer update and the regions it changed.
 public struct FrameUpdate: Sendable {
     public var width: Int
     public var height: Int
@@ -34,9 +31,7 @@ public struct FrameUpdate: Sendable {
 
 public enum RFBEvent: Sendable {
     case connected(name: String, width: Int, height: Int)
-    /// The server accepts client resize requests (`requestDesktopSize`).
     case resizeSupported
-    /// The server refused a resize request; the status follows the ExtendedDesktopSize spec.
     case resizeRefused(status: Int)
     case update(FrameUpdate)
     case cursor(RemoteCursor?)
@@ -75,7 +70,6 @@ public struct RFBCredentials: Sendable {
     }
 }
 
-/// An RFB 3.8 client session speaking Apple Remote Desktop authentication.
 public actor RFBSession {
     enum Encoding: Int32 {
         case raw = 0
@@ -106,9 +100,6 @@ public actor RFBSession {
     private var loop: Task<Void, Never>?
     private let display: RemoteDisplay?
 
-    /// - Parameters:
-    ///   - originalSize: the screen size to restore on `stop()`, when an earlier session already resized it.
-    ///   - display: receives each update here, off the main actor, before the `.update` event is sent.
     public init(host: String, port: UInt16, credentials: RFBCredentials, originalSize: (width: Int, height: Int)? = nil, display: RemoteDisplay? = nil) {
         self.display = display
         transport = Transport(host: host, port: port)
@@ -138,8 +129,6 @@ public actor RFBSession {
         continuation.yield(.disconnected(nil))
         continuation.finish()
     }
-
-    // MARK: Handshake
 
     private func handshake() async throws {
         let version = String(decoding: try await transport.read(12), as: UTF8.self)
@@ -217,8 +206,6 @@ public actor RFBSession {
         try await transport.write(message)
     }
 
-    // MARK: Message loop
-
     private func run() async {
         do {
             while !Task.isCancelled {
@@ -249,7 +236,6 @@ public actor RFBSession {
         }
     }
 
-    /// Returns true when the update resized the screen, so the caller can ask for the whole new screen.
     private func readFramebufferUpdate() async throws -> Bool {
         _ = try await transport.readUInt8()
         let count = Int(try await transport.readUInt16())
@@ -350,8 +336,6 @@ public actor RFBSession {
         return RemoteCursor(width: w, height: h, pixels: rgba, hotspot: hotspot)
     }
 
-    // MARK: Input
-
     public enum MouseButton: UInt8, Sendable {
         case left = 1, middle = 2, right = 4
     }
@@ -378,7 +362,6 @@ public actor RFBSession {
         }
     }
 
-    /// Positive `dy` scrolls content down (wheel toward the user), positive `dx` scrolls right.
     public func scroll(dx: Int, dy: Int, at point: CGPoint) async {
         let vertical: UInt8 = dy > 0 ? 16 : 8
         let horizontal: UInt8 = dx > 0 ? 64 : 32
@@ -418,7 +401,6 @@ public actor RFBSession {
         }
     }
 
-    /// Asks the server to change the remote screen size. Only sent after the server announced support.
     public func requestDesktopSize(width: Int, height: Int) async {
         guard resizableScreen != nil else { return }
         if let requested = requestedSize, requested == (width, height) { return }
@@ -427,7 +409,6 @@ public actor RFBSession {
         await sendDesktopSize(width: width, height: height)
     }
 
-    /// Restores the size the server had when the session started.
     public func restoreDesktopSize() async {
         guard let original = originalSize, resizableScreen != nil,
               framebuffer.width != original.0 || framebuffer.height != original.1 else { return }
@@ -445,7 +426,6 @@ public actor RFBSession {
         try? await transport.write(message)
     }
 
-    /// Asks the server to resend the whole screen.
     public func refresh() async {
         try? await requestUpdate(incremental: false)
     }

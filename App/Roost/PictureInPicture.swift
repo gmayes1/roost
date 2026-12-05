@@ -6,10 +6,6 @@ import RoostKit
 import UIKit
 import VideoToolbox
 
-/// Keeps the Mac's screen in a system Picture in Picture window when Roost leaves the foreground.
-/// Frames are composed on the CPU and with VideoToolbox, so they keep flowing in the background where
-/// Metal work isn't allowed: VNC rectangles are scaled with vImage, High Performance tiles are converted
-/// and scaled with a `VTPixelTransferSession`.
 @MainActor
 final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureInPictureControllerDelegate {
     let layer: AVSampleBufferDisplayLayer
@@ -26,11 +22,8 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
     private var pump: Task<Void, Never>?
     private var lastComposed = ContinuousClock.now
     private var composingFrame = false
-    /// Asks the session for a whole fresh screen when PiP starts.
     var onStart: (() -> Void)?
 
-    /// Composing costs a scale or a VideoToolbox transfer per update, so it runs fully only while PiP shows,
-    /// and once a second otherwise to keep a recent frame ready for an automatic start.
     private var shouldCompose: Bool {
         isActive || ContinuousClock.now - lastComposed > .seconds(1)
     }
@@ -46,7 +39,6 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
         VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &transfer)
     }
 
-    /// Call once the layer is in a window. Lets PiP start on its own when the app goes to the background.
     func prepare() {
         guard controller == nil, AVPictureInPictureController.isPictureInPictureSupported() else { return }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
@@ -66,8 +58,6 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
         pump?.cancel()
         pump = nil
     }
-
-    // MARK: Frames
 
     private func ensureCanvas(width: Int, height: Int) -> CVPixelBuffer? {
         let size = CGSize(width: width, height: height)
@@ -91,7 +81,6 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
         return buffer
     }
 
-    /// Standard Screen Sharing rectangles, scaled into the canvas.
     func apply(_ update: FrameUpdate) {
         guard controller != nil, shouldCompose, let canvas = ensureCanvas(width: update.width, height: update.height) else { return }
         lastComposed = .now
@@ -120,7 +109,6 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
         dirty = true
     }
 
-    /// One High Performance tile, converted from 4:4:4 YCbCr and scaled into its strip of the canvas.
     func tile(_ pixelBuffer: CVPixelBuffer, row: Int, canvasWidth: Int, canvasHeight: Int) {
         if row == 0 {
             composingFrame = controller != nil && shouldCompose
@@ -154,7 +142,6 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
         dirty = true
     }
 
-    /// Sends the canvas to the PiP layer: often while PiP is showing, a trickle otherwise so it can start instantly.
     private func startPump() {
         pump?.cancel()
         pump = Task { [weak self] in
@@ -198,8 +185,6 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
         }
     }
 
-    // MARK: AVPictureInPictureSampleBufferPlaybackDelegate
-
     nonisolated func pictureInPictureController(_ controller: AVPictureInPictureController, setPlaying playing: Bool) {}
 
     nonisolated func pictureInPictureControllerTimeRangeForPlayback(_ controller: AVPictureInPictureController) -> CMTimeRange {
@@ -211,8 +196,6 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
     nonisolated func pictureInPictureController(_ controller: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions) {}
 
     nonisolated func pictureInPictureController(_ controller: AVPictureInPictureController, skipByInterval skipInterval: CMTime) async {}
-
-    // MARK: AVPictureInPictureControllerDelegate
 
     nonisolated func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
         MainActor.assumeIsolated {

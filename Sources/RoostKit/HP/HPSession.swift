@@ -3,21 +3,15 @@ import CoreVideo
 import Foundation
 import os
 
-/// One decoder batch. Each tile's top edge is at `tile * height` on the canvas. When the session was given a display,
-/// the batch has already been queued on it.
 public struct HPPictureBatch: Sendable {
     public let frames: [HPDecodedFrame]
     public let canvasWidth: Int
     public let canvasHeight: Int
 }
 
-/// How the link to the Mac is doing over the last second.
 public struct HPLinkStats: Sendable, Equatable {
-    /// Network round trip from RTCP (now − LSR − DLSR), smoothed; nil until the Mac has echoed a sender report.
     public var roundTrip: Duration?
-    /// Share of access units lost in the last second, 0 to 1.
     public var loss: Double
-    /// Whole pictures (tile 0) decoded in the last second.
     public var picturesPerSecond: Int
 
     public init(roundTrip: Duration?, loss: Double, picturesPerSecond: Int) {
@@ -27,14 +21,12 @@ public struct HPLinkStats: Sendable, Equatable {
     }
 }
 
-/// Something the High Performance session reports to its owner.
 public enum HPEvent: Sendable {
     case connected(name: String, canvasWidth: Int, canvasHeight: Int)
     case canvas(width: Int, height: Int)
     case cursor(HPCursorImage)
     case clipboard(String)
     case audio([UInt8])
-    /// Once a second while connected.
     case stats(HPLinkStats)
     case disconnected(String?)
 }
@@ -57,13 +49,9 @@ public enum HPSessionError: Error, LocalizedError, Sendable {
     }
 }
 
-/// Apple High Performance Screen Sharing client session (clean-room spec, Appendix B).
 public actor HPSession {
-    /// Connection, canvas, cursor, clipboard and audio events. None may be dropped, so the stream never discards.
     public nonisolated let events: AsyncStream<HPEvent>
     private let continuation: AsyncStream<HPEvent>.Continuation
-    /// Decoded pictures for the owner's own use (Picture in Picture, the frame counter). Only the newest two wait, so
-    /// a stalled reader never holds decoder buffers or delays the events above.
     public nonisolated let pictures: AsyncStream<HPPictureBatch>
     private let pictureSink: AsyncStream<HPPictureBatch>.Continuation
 
@@ -93,9 +81,6 @@ public actor HPSession {
     private var rtcpSender: HPSRTCPSender
     private var tracker = HPTileGroupTracker(tileCount: 4)
     private var assembler = HPAccessUnitAssembler(hold: HPSession.lossHold)
-    /// How long an incomplete unit waits before it counts as lost and a keyframe is requested. The spec's longer
-    /// hold exists to wait for NACK repairs (§5.4); Roost sends no NACKs, so a long hold would only freeze the tile
-    /// longer before recovery starts. 15 ms still covers Wi-Fi reordering.
     static let lossHold = 0.015
     private var depacketizer = HPHEVCDepacketizer()
     private var policy = HPKeyframePolicy()
@@ -124,7 +109,6 @@ public actor HPSession {
 
     private let display: RemoteDisplay?
 
-    /// With a `display`, decoded tiles go to it straight from the decoder, without waiting on the main actor.
     public init(host: String, port: UInt16 = 5900, credentials: RFBCredentials, logicalWidth: Int, logicalHeight: Int, scale: Double, display: RemoteDisplay? = nil) throws {
         self.display = display
         self.host = host
@@ -147,7 +131,6 @@ public actor HPSession {
     private var loggedFirstPacket = false
     private var loggedFirstFrame = false
 
-    /// Stage markers for diagnosing a session; printed in debug builds, logged always.
     private func trace(_ message: String) {
         Self.logger.notice("\(message, privacy: .public)")
         #if DEBUG
@@ -155,8 +138,6 @@ public actor HPSession {
         #endif
     }
 
-    /// The readable computer name at the end of the ServerInit name field. High Performance hosts put binary
-    /// bytes ahead of it, so keep only the trailing run of printable text.
     static func displayName(_ bytes: [UInt8]) -> String {
         let text = String(decoding: bytes, as: UTF8.self)
         var name = ""
@@ -172,8 +153,6 @@ public actor HPSession {
 
     static func randomBytes(_ count: Int) -> [UInt8] { (0..<count).map { _ in .random(in: .min ... .max) } }
     static func now() -> Double { ProcessInfo.processInfo.systemUptime }
-
-    // MARK: Lifecycle
 
     public func start() async throws {
         decoder = HPVideoDecoder()
@@ -225,8 +204,6 @@ public actor HPSession {
         continuation.finish()
         pictureSink.finish()
     }
-
-    // MARK: Handshake
 
     private func warmUp() async throws {
         let probe = Transport(host: host, port: port)
@@ -353,7 +330,6 @@ public actor HPSession {
         try await transport.write(record)
     }
 
-    /// Seals several messages in order and writes them as one send, so a burst costs one network write.
     private func sendBatch(_ messages: [[UInt8]]) async throws {
         guard !messages.isEmpty else { return }
         let signpost = roostSignposter.beginInterval("Control write", "\(messages.count) records")
@@ -368,8 +344,6 @@ public actor HPSession {
     private func sendQuietly(_ message: [UInt8]) async {
         do { try await send(message) } catch { await fail(error.localizedDescription) }
     }
-
-    // MARK: Control channel
 
     private func absorb(_ bytes: [UInt8]) throws {
         guard var opener else { return }
@@ -469,8 +443,6 @@ public actor HPSession {
         continuation.yield(.canvas(width: width, height: height))
     }
 
-    // MARK: Media
-
     private func videoLoop() async {
         for await datagram in videoSocket.datagrams {
             guard !Task.isCancelled else { return }
@@ -491,8 +463,6 @@ public actor HPSession {
         }
     }
 
-    /// Reads the Mac's RTCP reports for the round trip to it. The Mac answers our sender reports with report blocks
-    /// carrying LSR and DLSR (spec §5.1).
     private func receiveReport(_ datagram: [UInt8]) {
         let now = HPRTCP.ntpMiddle(Date())
         for receiver in hostReports {
@@ -639,8 +609,6 @@ public actor HPSession {
         continuation.yield(.stats(stats))
     }
 
-    // MARK: Input
-
     private func pointerMessage(_ point: CGPoint) -> [UInt8] {
         let x = min(max(Int(point.x.rounded()), 0), max(canvas.width - 1, 0))
         let y = min(max(Int(point.y.rounded()), 0), max(canvas.height - 1, 0))
@@ -650,7 +618,6 @@ public actor HPSession {
         }
     }
 
-    /// Moves the pointer; coordinates are canvas (backing) pixels.
     public func movePointer(to point: CGPoint) async {
         pointer = point
         await sendQuietly(pointerMessage(point))
@@ -671,7 +638,6 @@ public actor HPSession {
         await release(button, at: point)
     }
 
-    /// One wheel click per tick; positive `dy` scrolls down. The protocol has no horizontal scroll.
     public func scroll(dy: Int) async {
         let bit: HPPointerButtons = dy > 0 ? .scrollDown : .scrollUp
         var messages: [[UInt8]] = []
@@ -707,7 +673,6 @@ public actor HPSession {
         await sendQuietly(message)
     }
 
-    /// Asks the Mac to resize its virtual display to `width × height` points at `scale`.
     public func resize(logicalWidth: Int, logicalHeight: Int, scale: Double) async {
         requestedDisplay = (logicalWidth, logicalHeight, scale)
         await sendQuietly(displayConfiguration())

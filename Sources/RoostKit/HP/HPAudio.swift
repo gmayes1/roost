@@ -1,10 +1,8 @@
 import AVFoundation
 
-/// Decodes the host's AAC-ELD+SBR packets (48 kHz stereo, 480-sample frames, spec §6) to float PCM.
 public final class HPAudioDecoder {
     public enum Failure: Error { case format, converter }
 
-    /// MPEG-4 ES descriptor carrying the AudioSpecificConfig `f8 e6 51 32 e0 00` (spec §6).
     static let magicCookie: [UInt8] = [
         0x03, 0x80, 0x80, 0x80, 0x26, 0x00, 0x00, 0x00, 0x04, 0x80, 0x80, 0x80, 0x18, 0x40, 0x14, 0x00,
         0x18, 0x00, 0x00, 0x01, 0x38, 0x80, 0x00, 0x00, 0x00, 0x05, 0x80, 0x80, 0x80, 0x06, 0xf8, 0xe6,
@@ -33,7 +31,6 @@ public final class HPAudioDecoder {
         self.converter = converter
     }
 
-    /// Decodes one RTP payload (one raw access unit). Returns nil if the packet doesn't decode.
     public func decode(_ packet: [UInt8]) -> AVAudioPCMBuffer? {
         guard !packet.isEmpty,
               let output = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: 480) else { return nil }
@@ -58,7 +55,6 @@ public final class HPAudioDecoder {
     }
 }
 
-/// Plays decoded host audio with a short jitter buffer.
 @MainActor
 public final class HPAudioPlayer {
     private let engine = AVAudioEngine()
@@ -75,7 +71,6 @@ public final class HPAudioPlayer {
         try engine.connectNode(node, to: engine.mainMixerNode, format: decoder.outputFormat)
     }
 
-    /// Queues one RTP payload; drops it when the queue is already full to keep latency bounded.
     public func enqueue(_ packet: [UInt8]) {
         guard queued < maxQueued, let buffer = decoder.decode(packet) else { return }
         queued += 1

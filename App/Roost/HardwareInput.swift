@@ -2,15 +2,10 @@ import GameController
 import RoostKit
 import UIKit
 
-/// Raw keyboard and mouse input through GameController.
-///
-/// `GCKeyboard` reports every key by its hardware code, so modifiers on their own, Caps Lock and the right-hand
-/// modifiers reach the Mac exactly as pressed. `GCMouse` adds the mouse's extra buttons (back and forward).
 @MainActor
 final class HardwareInput {
     private weak var model: SessionModel?
     private var observers: [NSObjectProtocol] = []
-    /// True once a key event has arrived through GameController; from then on UIKit key presses are ignored.
     private(set) var keyboardLive = false
     private(set) var mouseConnected = false
     var onMouseConnectionChange: ((Bool) -> Void)?
@@ -50,13 +45,10 @@ final class HardwareInput {
         releaseHeldKeys()
     }
 
-    /// Lets go of anything still down, so the Mac never sees a stuck modifier.
     func releaseHeldKeys() {
         for keysym in held { model?.key(keysym, down: false) }
         held.removeAll()
     }
-
-    // MARK: Keyboard
 
     private func attachKeyboard() {
         GCKeyboard.coalesced?.keyboardInput?.keyChangedHandler = { [weak self] _, _, code, pressed in
@@ -71,9 +63,6 @@ final class HardwareInput {
         model.key(keysym, down: pressed)
     }
 
-    // MARK: Mouse
-
-    /// UIKit drives the pointer, clicks and scrolling; GameController adds the buttons UIKit doesn't report.
     private func attachMouse() {
         let mouse = GCMouse.current
         mouseConnected = mouse != nil
@@ -85,7 +74,6 @@ final class HardwareInput {
         }
     }
 
-    /// Thumb buttons: back and forward in the Mac's frontmost app.
     private func auxiliary(_ index: Int) {
         guard let model, model.phase == .connected else { return }
         switch index {
@@ -94,8 +82,6 @@ final class HardwareInput {
         default: model.tap(Keysym.up, modifiers: [Keysym.control])
         }
     }
-
-    // MARK: Key map (US layout, as the Mac interprets keysyms)
 
     static func keysym(for code: GCKeyCode) -> UInt32? {
         if let ascii = printable[code] { return UInt32(ascii.asciiValue!) }

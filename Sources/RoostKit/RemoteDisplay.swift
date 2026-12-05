@@ -3,11 +3,6 @@ import Metal
 import QuartzCore
 import Synchronization
 
-/// Keeps the remote screen in a GPU texture and draws it with Metal 4.
-///
-/// Any thread may queue work: `apply`, `drawTiles` and `setCursor` take a short lock and return, and each call lands
-/// on the GPU whole in one frame. Drawing runs wherever the caller's display link runs, normally a dedicated render
-/// thread. Every Metal object, residency change and texture lives on the drawing side, behind its own lock.
 public final class RemoteDisplay: Sendable {
     public struct Placement: Equatable, Sendable {
         public var screen: CGRect
@@ -19,7 +14,6 @@ public final class RemoteDisplay: Sendable {
         }
     }
 
-    /// One decoded 4:4:4 tile ('444f', BT.709 full range) with its top edge at `row` of the canvas.
     public struct Tile: Sendable {
         public let pixelBuffer: CVReadOnlyPixelBuffer
         public let row: Int
@@ -38,7 +32,6 @@ public final class RemoteDisplay: Sendable {
         let x: Int, y: Int, width: Int, height: Int
     }
 
-    /// What producers have queued since the last frame took it.
     fileprivate struct Inbox: ~Copyable {
         var canvas = (width: 0, height: 0)
         var tiles: [Int: CVReadOnlyPixelBuffer] = [:]
@@ -92,14 +85,11 @@ public final class RemoteDisplay: Sendable {
         renderer.withLock { $0.waitUntilIdle() }
     }
 
-    /// Calls `handler` after every queued change, from the thread that queued it; a display link sets it to wake.
-    /// There is one handler: a new owner replaces the last one.
     public func onChange(owner: AnyObject, _ handler: @escaping @Sendable () -> Void) {
         let box = ChangeHandler(owner: owner, call: handler)
         changed.withLock { $0 = box }
     }
 
-    /// Removes the handler, but only if `owner` still holds it, so a view going away can't silence the one replacing it.
     public func removeOnChange(owner: AnyObject) {
         changed.withLock { if $0?.isOwned(by: owner) == true { $0 = nil } }
     }
@@ -114,7 +104,6 @@ public final class RemoteDisplay: Sendable {
         renderer.withLock { $0.queue.addResidencySet(layer.residencySet) }
     }
 
-    /// Stops keeping the layer's drawables resident, once the GPU has finished with them.
     public func detach(_ layer: CAMetalLayer) {
         renderer.withLock { renderer in
             renderer.waitUntilIdle()
@@ -124,9 +113,6 @@ public final class RemoteDisplay: Sendable {
 
     public var hasScreen: Bool { inbox.withLock { $0.hasContent } }
 
-    // MARK: Queueing
-
-    /// Stages a VNC update's changed rectangles; the next frame copies them into the screen texture.
     public func apply(_ update: FrameUpdate) {
         let signpost = roostSignposter.beginInterval("Upload rects")
         defer { roostSignposter.endInterval("Upload rects", signpost) }
@@ -148,8 +134,6 @@ public final class RemoteDisplay: Sendable {
         notify()
     }
 
-    /// Queues one decoder batch of tiles. The whole batch reaches the screen in the same frame, so a frame never
-    /// shows half of one picture and half of the next. A newer tile for a row replaces one not yet drawn.
     public func drawTiles(_ tiles: [Tile], canvasWidth: Int, canvasHeight: Int) {
         guard !tiles.isEmpty else { return }
         inbox.withLock { inbox in
@@ -161,7 +145,6 @@ public final class RemoteDisplay: Sendable {
         notify()
     }
 
-    /// Replaces the cursor image, or removes it with `nil`.
     public func setCursor(_ cursor: RemoteCursor?) {
         inbox.withLock { $0.cursor = .some(cursor) }
         notify()
@@ -171,14 +154,12 @@ public final class RemoteDisplay: Sendable {
         changed.withLock { $0 }?.call()
     }
 
-    /// A new canvas size drops work queued for the old one; the drawing side makes the new texture.
     private func resize(_ inbox: inout Inbox, width: Int, height: Int) {
         guard inbox.canvas != (width, height) else { return }
         inbox.dropQueued()
         inbox.canvas = (width, height)
     }
 
-    /// Returns space for `length` bytes in a staging buffer no frame in flight is reading.
     private func stage(_ inbox: inout Inbox, _ length: Int) -> (Owned<MTLBuffer>, Int)? {
         let aligned = (length + 255) & ~255
         if let current = inbox.staging.last, inbox.stagingCursor + aligned <= current.value.length {
@@ -226,14 +207,6 @@ public final class RemoteDisplay: Sendable {
         inbox.withLock { $0.recycle(buffers) }
     }
 
-    // MARK: Drawing
-    //
-    // Each frame takes the queued batch while holding the renderer's lock, so batches reach the GPU in the order they
-    // were queued even when the render thread and a producer's flush race. Lock order is renderer, then inbox;
-    // producers never call into the renderer while holding the inbox.
-
-    /// Encodes and presents one frame into a drawable handed out by a `CAMetalDisplayLink`. `placement` gets the size
-    /// of the canvas this frame draws, so the screen's rectangle always matches the picture in it, even mid-resize.
     public func draw(to drawable: CAMetalDrawable, scale: CGFloat, placement: (CGSize) -> Placement) {
         let signpost = roostSignposter.beginInterval("Draw")
         defer { roostSignposter.endInterval("Draw", signpost) }
@@ -245,7 +218,6 @@ public final class RemoteDisplay: Sendable {
         }
     }
 
-    /// Sends queued work to the GPU without drawing, so staging memory stays bounded while nothing is on screen.
     public func flush() {
         renderer.withLock { renderer in
             let batch = takeBatch()
@@ -254,7 +226,6 @@ public final class RemoteDisplay: Sendable {
         }
     }
 
-    /// Renders one frame into `target` and waits for the GPU. Used to verify drawing without a display.
     public func render(into target: MTLTexture, scale: CGFloat, placement: Placement) {
         let target = Owned(target)
         renderer.withLock { renderer in
@@ -263,17 +234,11 @@ public final class RemoteDisplay: Sendable {
         }
     }
 
-    /// Waits until the GPU has finished everything submitted so far.
     public func waitUntilIdle() {
         renderer.withLock { $0.waitUntilIdle() }
     }
 }
 
-/// A wake handler and the object that installed it.
-///
-/// It is a class so a lock holds a plain reference. A closure stored directly in a `Mutex` value is reabstracted
-/// every time the lock's `inout` access reads it and writes it back, so each read wraps it in one more thunk: after a
-/// session's worth of frames, calling it walked tens of thousands of nested thunks and overflowed the stack.
 public final class ChangeHandler: Sendable {
     let owner: ObjectIdentifier
     public let call: @Sendable () -> Void
@@ -286,18 +251,12 @@ public final class ChangeHandler: Sendable {
     public func isOwned(by object: AnyObject) -> Bool { owner == ObjectIdentifier(object) }
 }
 
-/// A Metal object that crosses between the producers' lock and the renderer's lock. Each has one owner at a time:
-/// a staging buffer belongs to the inbox while it fills, then to one in-flight frame, then to the free list; a drawable
-/// or render target is used only inside the renderer's lock for the length of one call.
 private struct Owned<Value>: @unchecked Sendable {
     let value: Value
     init(_ value: Value) { self.value = value }
 }
 
-/// The drawing side. Only ever touched under `RemoteDisplay.renderer`'s lock.
 private final class Renderer {
-    /// One slot of the in-flight ring: its own allocator, command buffer, uniforms and residency for the transient
-    /// resources it reads, plus everything that must outlive its GPU work.
     private struct Frame {
         let allocator: MTL4CommandAllocator
         let commandBuffer: MTL4CommandBuffer
@@ -408,8 +367,6 @@ private final class Renderer {
 
     }
 
-    // MARK: State changes
-
     private func prepare(_ batch: RemoteDisplay.Batch) {
         let (width, height) = batch.canvas
         if screenTexture?.width != width || screenTexture?.height != height {
@@ -460,9 +417,6 @@ private final class Renderer {
         return status == kCVReturnSuccess ? texture : nil
     }
 
-    // MARK: Frames
-
-    /// Takes the next ring slot, waiting only if the GPU still holds it, and returns the staging it freed.
     private func beginFrame() -> (Int, [Owned<MTLBuffer>]) {
         let index = Int(submitted % UInt64(frames.count))
         waitForCompletion(of: frames[index].completion)
@@ -518,8 +472,6 @@ private final class Renderer {
         waitForCompletion(of: submitted)
     }
 
-    /// Blocks until `value` is signaled. A slot's resources are reused right after, so this never gives up early; it
-    /// only logs when the GPU is unusually slow.
     private func waitForCompletion(of value: UInt64) {
         guard value > 0 else { return }
         while !frameEvent.wait(untilSignaledValue: value, timeoutMS: 1000) {
@@ -547,7 +499,6 @@ private final class Renderer {
         return buffer.gpuAddress + UInt64(offset)
     }
 
-    /// Encodes the batch's uploads and tile conversions into the screen texture, then the frame into `target`.
     private func encode(_ batch: RemoteDisplay.Batch, frame index: Int, into target: MTLTexture, scale: CGFloat, placement: RemoteDisplay.Placement?, extra: MTLTexture? = nil) {
         var frame = frames[index]
         var tiles: [(row: Int, luma: CVMetalTexture, chroma: CVMetalTexture, width: Int, height: Int)] = []

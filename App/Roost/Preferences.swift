@@ -1,7 +1,5 @@
 import Foundation
 
-/// App-wide settings, stored in UserDefaults. Views bind with `@AppStorage(Preferences.…)`; the session reads
-/// the current values when it needs them.
 enum Preferences {
     static let defaultTouchMode = "defaultTouchMode"
     static let pointerSpeed = "pointerSpeed"

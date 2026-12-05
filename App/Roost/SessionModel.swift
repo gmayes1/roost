@@ -6,7 +6,6 @@ import RoostKit
 import SwiftUI
 import UIKit
 
-/// The protocol a session speaks: standard VNC or Apple's High Performance mode.
 enum Backend: Sendable {
     case vnc(RFBSession)
     case hp(HPSession)
@@ -103,11 +102,8 @@ final class SessionModel: Identifiable {
     let title: String
     private(set) var phase: Phase = .connecting
     private(set) var hasFrame = false
-    /// The remote cursor image, or `nil` while the Mac hasn't sent one and a dot stands in.
     @ObservationIgnored private(set) var cursor: RemoteCursor?
     @ObservationIgnored let display: RemoteDisplay?
-    /// Zoom, pan and pointer as the screen draws them. Kept out of observation: they change every frame of a gesture
-    /// and the render thread reads them directly.
     @ObservationIgnored let framing = Viewport()
     private(set) var remoteSize = CGSize(width: 1, height: 1) {
         didSet { framing.setRemote(remoteSize) }
@@ -126,7 +122,6 @@ final class SessionModel: Identifiable {
     @ObservationIgnored private let username: String
     @ObservationIgnored private let password: String
     @ObservationIgnored private var session: Backend?
-    /// The user's High Performance preference for this Mac; the bolt button flips it.
     private(set) var wantsHighPerformance: Bool
     @ObservationIgnored var onHighPerformanceChange: ((Bool) -> Void)?
     @ObservationIgnored private var useHighPerformance: Bool
@@ -134,22 +129,14 @@ final class SessionModel: Identifiable {
     @ObservationIgnored private var viewport = CGSize(width: 951, height: 669)
     @ObservationIgnored private var resizeTask: Task<Void, Never>?
     private(set) var isHighPerformance = false
-    /// Why High Performance wasn't used this session, shown in the connection badge.
     private(set) var fallbackReason: String?
-    /// Whole pictures drawn in the last second.
     private(set) var framesPerSecond = 0
-    /// The High Performance link over the last second: round trip, loss and decoded pictures.
     private(set) var linkStats: HPLinkStats?
-    /// Picks the stream's backing scale from the link; a poor link gets fewer pixels and so less delay.
     @ObservationIgnored private var governor = HPQualityGovernor()
-    /// The backing scale the Mac is streaming at now.
     private(set) var streamScale = 2.0
     private(set) var stage = ""
-    /// Modifier keys latched from the key strip; they apply to the next key or click.
     var stickyModifiers: [UInt32] = []
-    /// Bumped on every click so the view can play a haptic.
     private(set) var clickCount = 0
-    /// Set by the session host so close works however the session was presented.
     @ObservationIgnored var onClose: (() -> Void)?
     @ObservationIgnored let pictureInPicture = PictureInPicture()
     @ObservationIgnored private var pathWatcher: Task<Void, Never>?
@@ -161,10 +148,8 @@ final class SessionModel: Identifiable {
     @ObservationIgnored private var everConnected = false
     @ObservationIgnored private var userClosed = false
     @ObservationIgnored private var isActive = true
-    /// The address actually dialled: the looked-up IP when the lookup works, else the last one that did.
     @ObservationIgnored private var dialAddress: String
     @ObservationIgnored private var resolving: Task<Void, Never>?
-    /// When a connection waiting for the network gives up and reports the failure.
     @ObservationIgnored private var networkDeadline: Date?
     @ObservationIgnored private var attempts = 0
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
@@ -195,8 +180,6 @@ final class SessionModel: Identifiable {
         watchNetwork()
     }
 
-    /// Network.framework path updates: drop a dead session at once when the network goes away, and reconnect
-    /// the moment it comes back instead of waiting out a timeout.
     private func watchNetwork() {
         pathWatcher?.cancel()
         pathWatcher = Task { [weak self] in
@@ -220,14 +203,12 @@ final class SessionModel: Identifiable {
         }
     }
 
-    /// The latched modifiers, cleared. Assigning only when some were held keeps an empty strip from notifying.
     func takeStickyModifiers() -> [UInt32] {
         let held = stickyModifiers
         if !held.isEmpty { stickyModifiers = [] }
         return held
     }
 
-    /// Whether a modifier is held for the next key, as a bindable projection for toggles.
     subscript(sticky keysym: UInt32) -> Bool {
         get { stickyModifiers.contains(keysym) }
         set { if newValue != stickyModifiers.contains(keysym) { toggleSticky(keysym) } }
@@ -350,15 +331,11 @@ final class SessionModel: Identifiable {
         }
     }
 
-    /// Whether `session` is still the one on screen. A batch or event already in flight when the user switched modes
-    /// belongs to the old session and is dropped.
     private func isCurrent(_ session: HPSession) -> Bool {
         guard case .hp(let current) = self.session else { return false }
         return current === session
     }
 
-    /// Handles the session's events and, alongside, its decoded pictures, until the events end. The pictures stream
-    /// is then cancelled so the group doesn't wait on it.
     private func listen(to session: HPSession) async {
         await withDiscardingTaskGroup { group in
             group.addTask { [weak self] in
@@ -369,8 +346,6 @@ final class SessionModel: Identifiable {
         }
     }
 
-    /// High Performance isn't available (older Mac, Intel, setting off on the Mac): use standard Screen Sharing.
-    /// Turns High Performance on or off for this Mac and reconnects in the new mode.
     func setHighPerformance(_ on: Bool) {
         wantsHighPerformance = on
         onHighPerformanceChange?(on)
@@ -395,7 +370,6 @@ final class SessionModel: Identifiable {
         openVNC()
     }
 
-    /// Points for the Mac's virtual display: the view's size, kept inside the 3840×2160 backing cap at 2×.
     static func logicalSize(for points: CGSize) -> (width: Int, height: Int) {
         var w = max(points.width, 640), h = max(points.height, 360)
         let fit = min(1920 / w, 1080 / h, 1)
@@ -404,7 +378,6 @@ final class SessionModel: Identifiable {
         return (Int(w) & ~1, Int(h) & ~1)
     }
 
-    /// The screen pane changed size; High Performance sessions resize the Mac's display to match.
     func viewportChanged(_ size: CGSize) {
         guard size.width > 0, size.height > 0, size != viewport else { return }
         viewport = size
@@ -432,10 +405,6 @@ final class SessionModel: Identifiable {
         endBackgroundTask()
     }
 
-    // MARK: Staying signed in
-
-    /// The network or name lookup dropped out, usually for a few seconds while the iPhone changes networks or
-    /// Tailscale reconnects: keep trying quietly for up to 45 seconds before reporting it.
     private func waitForNetwork(_ reason: String) {
         session = nil
         guard !userClosed else { return }
@@ -455,7 +424,6 @@ final class SessionModel: Identifiable {
         }
     }
 
-    /// The first connection failing is reported; later drops retry quietly, and wait for the app to be active.
     private func connectionLost(_ reason: String) {
         session = nil
         guard !userClosed else { return }
@@ -500,7 +468,6 @@ final class SessionModel: Identifiable {
         }
     }
 
-    /// Background time is running out: close cleanly, restoring the Mac's resolution, and reconnect on return.
     private func suspend() {
         let session = session
         self.session = nil
@@ -590,8 +557,6 @@ final class SessionModel: Identifiable {
         error = SessionError(title: title, message: message)
     }
 
-    // MARK: Input, delivered in order
-
     private func send(_ action: @escaping @Sendable (Backend) async -> Void) {
         let queued = roostSignposter.beginInterval("Input", id: roostSignposter.makeSignpostID(), "depth \(self.inputQueue.count)")
         inputQueue.append { backend in
@@ -609,7 +574,6 @@ final class SessionModel: Identifiable {
         }
     }
 
-    /// Moves the stream to a new backing scale at the same logical size; the Mac re-encodes at the new density.
     private func adapt(to scale: Double) {
         guard case .hp(let session) = session, phase == .connected else { return }
         streamScale = scale
@@ -617,7 +581,6 @@ final class SessionModel: Identifiable {
         Task { await session.resize(logicalWidth: logical.width, logicalHeight: logical.height, scale: scale) }
     }
 
-    /// Counts a decoded picture and feeds Picture in Picture. The display already has it.
     private func show(_ batch: HPPictureBatch, from session: HPSession) {
         guard isCurrent(session) else { return }
         for frame in batch.frames {
@@ -629,7 +592,6 @@ final class SessionModel: Identifiable {
         if !hasFrame { hasFrame = true }
     }
 
-    /// Shows the Mac's cursor image, or the stand-in dot when it has none.
     private func showCursor(_ shape: RemoteCursor?) {
         display?.setCursor(shape ?? .dot)
         cursor = shape
@@ -685,7 +647,6 @@ final class SessionModel: Identifiable {
         send { await $0.tap(keysym, modifiers: modifiers) }
     }
 
-    /// Asks the Mac to reshape its screen to `aspect` (width / height), keeping its original height.
     func matchDesktop(aspect: CGFloat) {
         guard Preferences.bool(Preferences.matchMacShape), canResize, let original = originalSize, aspect > 0 else { return }
         let height = Int(original.height)
@@ -709,8 +670,6 @@ final class SessionModel: Identifiable {
 }
 
 extension RemoteCursor {
-    /// A ring that marks the pointer until the Mac sends its cursor: white edge, dark centre, drawn at 3× for a
-    /// 12-point dot.
     static let dot: RemoteCursor = {
         let size = 36
         var pixels = [UInt8](repeating: 0, count: size * size * 4)

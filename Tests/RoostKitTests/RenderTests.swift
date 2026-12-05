@@ -112,8 +112,6 @@ import Testing
         #expect(wakes.withLock { $0 } > 400)
     }
 
-    /// Two full 4096×2304 updates cross the 64 MB staging limit, so the producer flushes while frames render. Every
-    /// batch must still reach the GPU in order: the last colour applied is the one on screen.
     @Test(arguments: 0..<3) func `Producer flushes and frames keep batches in order`(round: Int) async throws {
         let display = try RemoteDisplay()
         let width = 4096, height = 2304
@@ -132,8 +130,6 @@ import Testing
         #expect(px(out, 32, 16, 9) == [0, 0, 200])
     }
 
-    /// Every queued change calls the wake handler. Reading it must cost the same on the 100,000th call as on the
-    /// first: a handler that grows a thunk per read overflows a cooperative thread's stack long before this ends.
     @Test func `Wake handler stays constant cost over many changes`() async throws {
         let display = try RemoteDisplay()
         let owner = NSObject()

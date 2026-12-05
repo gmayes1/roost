@@ -1,13 +1,11 @@
 import Foundation
 
-/// Failures raised while building the media offer.
 public enum HPOfferError: Error, Equatable {
     case badKeyLength
     case badUUIDLength
     case offerTooLarge
 }
 
-/// Inputs for the 0x1c MediaStreamOptions offer.
 public struct HPOfferConfiguration: Sendable {
     public var videoSSRC: UInt32
     public var audioSSRC: UInt32
@@ -69,22 +67,18 @@ public struct HPOfferConfiguration: Sendable {
     }
 }
 
-/// The video answer fields read from the host's reply to the offer.
 public struct HPAnswer: Equatable, Sendable {
     public var width: Int
     public var height: Int
     public var tiles: Int
     public var longTermReference: Bool
 
-    /// True while the host encoder has not settled and reports a zero canvas.
     public var isDegenerate: Bool { width == 0 || height == 0 }
 }
 
-/// Builder for the media offer and parser for the host's answer.
 public enum HPOffer {
     static let blobKey = "avcMediaStreamNegotiatorMediaBlob"
 
-    /// The message flags word: bit 2 always, bit 0 for 60 fps, bit 1 for 60 fps on a second stream outside alt sessions.
     public static func flags(altSession: Bool, sixtyFPS: Bool) -> UInt32 {
         var value: UInt32 = 4
         if sixtyFPS {
@@ -99,7 +93,6 @@ public enum HPOffer {
         (0, 20_000_000, 98304), (4, 6500, nil), (0, 60_000_000, 262_144), (1, 299, nil), (0, 100_000_000, 1_048_576),
     ]
 
-    /// The ten audio bitrate tier entries as field 9 records.
     public static func audioTierList() -> [UInt8] {
         var writer = HPProtobufWriter()
         for tier in tierList {
@@ -112,7 +105,6 @@ public enum HPOffer {
         return writer.bytes
     }
 
-    /// The video description protobuf (MediaBlob field 5).
     public static func videoDescription(ssrc: UInt32, longTermReference: Bool) -> [UInt8] {
         let bankAParameters = longTermReference
             ? "FLS;MS:-1;LF:-1;LTR;CABAC;POS:0;EOD:1;HTS:2;RR:3;AR:16/9,5/8;XR:16/9,5/8;"
@@ -149,7 +141,6 @@ public enum HPOffer {
         return writer.bytes
     }
 
-    /// The audio description protobuf (MediaBlob field 3).
     public static func audioDescription(ssrc: UInt32, receiveAudio: Bool) -> [UInt8] {
         var writer = HPProtobufWriter()
         writer.appendVarint(field: 1, UInt64(ssrc))
@@ -161,7 +152,6 @@ public enum HPOffer {
         return writer.bytes
     }
 
-    /// The endpoint-info protobuf; each string is capped at 127 bytes.
     public static func endpointInfo(model: String, version: String, build: String) -> [UInt8] {
         var writer = HPProtobufWriter()
         writer.appendVarint(field: 1, 0)
@@ -172,7 +162,6 @@ public enum HPOffer {
         return writer.bytes
     }
 
-    /// The MediaBlob protobuf; `isVideo` selects field 5 (mode 7) or field 3 (mode 8).
     public static func mediaBlob(description: [UInt8], isVideo: Bool, clientString: String, timestampNanoseconds: UInt64) -> [UInt8] {
         var writer = HPProtobufWriter()
         writer.appendVarint(field: 1, 1)
@@ -188,7 +177,6 @@ public enum HPOffer {
         return writer.bytes
     }
 
-    /// One offer plist (binary format) wrapping the zlib-compressed MediaBlob.
     public static func offerPlist(mode: Int, blob: [UInt8], endpointInfo: [UInt8], callID: String) throws -> [UInt8] {
         let dictionary: [String: Any] = [
             "avcMediaStreamOptionRemoteEndpointInfo": Data(endpointInfo),
@@ -199,7 +187,6 @@ public enum HPOffer {
         return Array(try PropertyListSerialization.data(fromPropertyList: dictionary, format: .binary, options: 0))
     }
 
-    /// The audio and video offer plists for `configuration`.
     public static func plists(_ configuration: HPOfferConfiguration) throws -> (audio: [UInt8], video: [UInt8]) {
         let timestamp = configuration.timestampNanoseconds ?? UInt64(Date().timeIntervalSince1970 * 1_000_000_000)
         let info = endpointInfo(model: configuration.endpointModel, version: configuration.endpointVersion, build: configuration.endpointBuild)
@@ -216,7 +203,6 @@ public enum HPOffer {
         return (audio, video)
     }
 
-    /// The complete 0x1c MediaStreamOptions message.
     public static func build(_ configuration: HPOfferConfiguration) throws -> [UInt8] {
         for key in [configuration.audioViewerKey, configuration.audioHostKey, configuration.videoViewerKey, configuration.videoHostKey] {
             guard key.count == 46 else { throw HPOfferError.badKeyLength }
@@ -245,7 +231,6 @@ public enum HPOffer {
         return bytes
     }
 
-    /// Finds the embedded binary plist in a 1010 payload and reads the video answer from it.
     public static func parseAnswer(_ payload: [UInt8]) -> HPAnswer? {
         let magic: [UInt8] = Array("bplist00".utf8)
         guard payload.count >= magic.count else { return nil }

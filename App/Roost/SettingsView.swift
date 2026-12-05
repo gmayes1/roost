@@ -2,7 +2,6 @@ import AppIntents
 import SwiftUI
 import TipKit
 
-/// Roost's settings, grouped the way you'd look for them: touch, display, sound and clipboard, then help.
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(Preferences.defaultTouchMode) private var touchMode = SessionView.Mode.control.rawValue
