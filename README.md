@@ -20,3 +20,7 @@ A SwiftUI (iOS 27) remote-desktop client for controlling a Mac's built-in Screen
 ## Using it
 
 Touch modes: **Control**: tap clicks, drag click-drags, long-press right-clicks. **Scroll**: drag scrolls. **Pan**: drag moves the zoomed view. Pinch zooms in any mode.
+
+## License
+
+MIT. `docs/hp-protocol-spec.md` is a facts-only description of the High Performance Screen Sharing wire protocol, written for a clean-room implementation; its sources are listed at the top of the file.
