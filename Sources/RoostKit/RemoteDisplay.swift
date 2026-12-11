@@ -93,7 +93,14 @@ public final class RemoteDisplay: Sendable {
     }
 
     deinit {
-        renderer.withLock { _ = $0.waitUntilIdle() }
+        let last = Owned(renderer.withLock { $0 })
+        guard !last.value.waitUntilIdle() else { return }
+        let retirement = Thread {
+            while !last.value.waitUntilIdle() {}
+        }
+        retirement.name = "Roost renderer retirement"
+        retirement.qualityOfService = .utility
+        retirement.start()
     }
 
     public func onChange(owner: AnyObject, _ handler: @escaping @Sendable () -> Void) {
