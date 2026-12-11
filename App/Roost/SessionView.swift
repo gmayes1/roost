@@ -37,6 +37,7 @@ struct SessionView: View {
     @State private var posture: DuoPosture = .unknown
     @State private var fillSize = CGSize.zero
     @State private var showArrows = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focus: Focus?
 
     private enum Focus: Hashable { case canvas, keyboard }
@@ -129,14 +130,19 @@ struct SessionView: View {
             if showInfo, model.phase == .connected {
                 ConnectionBadge(model: model)
                     .padding(12)
-                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottomLeading)))
+                    .transition(
+                        .asymmetric(
+                            insertion: reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95, anchor: .bottomLeading)),
+                            removal: .opacity
+                        )
+                    )
             }
         }
         .task(id: model.phase) {
             guard model.phase == .connected, showBadge else { return }
-            withAnimation(.snappy) { showInfo = true }
+            withAnimation(.spring(duration: 0.3, bounce: 0)) { showInfo = true }
             try? await Task.sleep(for: .seconds(5))
-            withAnimation(.smooth) { showInfo = false }
+            withAnimation(.easeOut(duration: 0.2)) { showInfo = false }
         }
         .frame(width: size.width, height: size.height)
         .clipped()
@@ -271,6 +277,7 @@ struct SessionView: View {
                 .pickerStyle(.inline)
             } label: {
                 Label("Touch Mode: \(mode.rawValue)", systemImage: mode.symbol)
+                    .contentTransition(.symbolEffect(.replace))
             }
         }
         .visibilityPriority(.high)
@@ -517,15 +524,27 @@ struct SessionView: View {
 
 private struct ConnectingOverlay: View {
     let model: SessionModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var busy: Bool { model.phase == .connecting || model.phase == .reconnecting }
 
     var body: some View {
-        if model.phase == .connecting || model.phase == .reconnecting {
-            ProgressView(model.phase == .reconnecting ? "Reconnecting…" : model.stage)
-                .padding()
-                .background(.black.opacity(0.6), in: .rect(cornerRadius: 14))
-                .tint(.white)
-                .foregroundStyle(.white)
+        ZStack {
+            if busy {
+                ProgressView(model.phase == .reconnecting ? "Reconnecting…" : model.stage)
+                    .padding()
+                    .glassEffect(.regular, in: .rect(cornerRadius: 16))
+                    .tint(.white)
+                    .foregroundStyle(.white)
+                    .transition(
+                        .asymmetric(
+                            insertion: reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)),
+                            removal: .opacity
+                        )
+                    )
+            }
         }
+        .animation(busy ? .spring(duration: 0.3, bounce: 0) : .easeOut(duration: 0.2), value: busy)
     }
 }
 
@@ -690,7 +709,7 @@ private struct ConnectionBadge: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: 320, alignment: .leading)
-        .background(.black.opacity(0.65), in: .rect(cornerRadius: 12))
+        .glassEffect(.regular, in: .rect(cornerRadius: 14))
         .accessibilityElement(children: .combine)
     }
 

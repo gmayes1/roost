@@ -51,6 +51,7 @@ struct HostListView: View {
                     }
                 }
             }
+            .animation(.spring(duration: 0.3, bounce: 0), value: nearby.macs)
             .onAppear { nearby.start() }
             .onDisappear { nearby.stop() }
             .onChange(of: requests.pending, initial: true) { _, id in
