@@ -523,7 +523,9 @@ private struct BadgeOverlay: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .bottomLeading) {
+            Color.clear
+                .allowsHitTesting(false)
             if badge.isVisible, model.phase == .connected {
                 ConnectionBadge(model: model)
                     .padding(12)
