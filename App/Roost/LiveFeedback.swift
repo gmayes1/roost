@@ -26,7 +26,7 @@ final class TouchFeedback {
         let ripple = Ripple(point: point, secondary: secondary)
         ripples.append(ripple)
         Task {
-            try? await Task.sleep(for: .milliseconds(700))
+            try? await Task.sleep(for: .milliseconds(450))
             ripples.removeAll { $0.id == ripple.id }
         }
     }
@@ -72,16 +72,19 @@ struct FeedbackLayer: View {
                 Text(feedback.echo)
                     .font(.title3.monospaced().weight(.medium))
                     .lineLimit(1)
-                    .contentTransition(.interpolate)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .glassEffect(.regular, in: .capsule)
                     .padding(.bottom, 24)
-                    .transition(.blurReplace.combined(with: .scale(0.9, anchor: .bottom)))
+                    .transition(
+                        .asymmetric(
+                            insertion: reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)),
+                            removal: .opacity
+                        )
+                    )
             }
         }
-        .animation(.smooth(duration: 0.25), value: feedback.echo.isEmpty)
-        .animation(.snappy(duration: 0.15), value: feedback.echo)
+        .animation(feedback.echo.isEmpty ? .easeOut(duration: 0.2) : .spring(duration: 0.25, bounce: 0), value: feedback.echo.isEmpty)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -95,12 +98,12 @@ private struct RippleView: View {
     var body: some View {
         Circle()
             .strokeBorder(secondary ? Color.orange : .white, lineWidth: secondary ? 3 : 2)
-            .background(Circle().fill((secondary ? Color.orange : .white).opacity(0.18)))
+            .background { Circle().fill((secondary ? Color.orange : .white).opacity(0.18)) }
             .frame(width: 44, height: 44)
-            .scaleEffect(reduceMotion ? 1 : (spread ? 1.5 : 0.4))
+            .scaleEffect(reduceMotion ? 1 : (spread ? 1.4 : 0.6))
             .opacity(spread ? 0 : 0.9)
             .onAppear {
-                withAnimation(reduceMotion ? .easeOut(duration: 0.3) : .spring(duration: 0.55, bounce: 0)) { spread = true }
+                withAnimation(reduceMotion ? .easeOut(duration: 0.25) : .spring(duration: 0.4, bounce: 0)) { spread = true }
             }
     }
 }
@@ -108,6 +111,7 @@ private struct RippleView: View {
 private struct HoldRing: View {
     let reduceMotion: Bool
     @State private var progress = 0.0
+    @State private var visible = false
 
     var body: some View {
         ZStack {
@@ -118,9 +122,11 @@ private struct HoldRing: View {
                 .rotationEffect(.degrees(-90))
         }
         .frame(width: 52, height: 52)
-        .opacity(progress > 0.15 ? 1 : 0)
+        .opacity(visible ? 1 : 0)
+        .scaleEffect(visible || reduceMotion ? 1 : 0.9)
         .onAppear {
             withAnimation(.linear(duration: TouchFeedback.holdDuration)) { progress = 1 }
+            withAnimation(.easeOut(duration: 0.12).delay(0.2)) { visible = true }
         }
     }
 }
@@ -136,9 +142,7 @@ struct LatencyReadout: View {
                     .fill(color(ms: ms, loss: stats.loss))
                     .frame(width: 8, height: 8)
                 Text(ms.map { "\($0) ms" } ?? "– ms")
-                    .contentTransition(.numericText(value: Double(ms ?? 0)))
                 Text("\(stats.picturesPerSecond) fps")
-                    .contentTransition(.numericText(value: Double(stats.picturesPerSecond)))
                 if stats.loss >= 0.001 {
                     Text(stats.loss, format: .percent.precision(.fractionLength(1)))
                         .foregroundStyle(.orange)
@@ -151,8 +155,8 @@ struct LatencyReadout: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .glassEffect(.regular, in: .capsule)
-            .animation(.snappy, value: stats)
-            .animation(.smooth, value: model.streamScale)
+            .animation(.easeOut(duration: 0.2), value: color(ms: ms, loss: stats.loss))
+            .animation(.spring(duration: 0.3, bounce: 0), value: model.streamScale)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Round trip \(ms.map { "\($0) milliseconds" } ?? "unknown"), \(stats.picturesPerSecond) frames per second")
             .transition(.blurReplace)

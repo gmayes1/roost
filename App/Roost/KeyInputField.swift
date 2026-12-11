@@ -9,7 +9,7 @@ struct KeyInputField<Accessory: View>: UIViewRepresentable {
 
     func makeUIView(context: Context) -> KeyInputView {
         let view = KeyInputView()
-        let host = UIHostingController(rootView: AnyView(accessory()))
+        let host = UIHostingController(rootView: accessory())
         host.sizingOptions = .intrinsicContentSize
         host.view.backgroundColor = .clear
         host.view.frame = CGRect(x: 0, y: 0, width: 400, height: 52)
@@ -22,7 +22,7 @@ struct KeyInputField<Accessory: View>: UIViewRepresentable {
     func updateUIView(_ view: KeyInputView, context: Context) {
         view.insert = insert
         view.delete = deleteBackward
-        view.accessoryHost?.rootView = AnyView(accessory())
+        view.accessoryHost?.rootView = accessory()
         if isActive, !view.isFirstResponder {
             DispatchQueue.main.async { view.becomeFirstResponder() }
         } else if !isActive, view.isFirstResponder {
@@ -34,7 +34,7 @@ struct KeyInputField<Accessory: View>: UIViewRepresentable {
         var insert: (String) -> Void = { _ in }
         var delete: () -> Void = {}
         var onResign: () -> Void = {}
-        var accessoryHost: UIHostingController<AnyView>?
+        var accessoryHost: UIHostingController<Accessory>?
 
         override var canBecomeFirstResponder: Bool { true }
         override var inputAccessoryView: UIView? { accessoryHost?.view }
