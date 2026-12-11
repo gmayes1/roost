@@ -42,9 +42,15 @@ public final class RemoteDisplay: Sendable {
         var freeStaging: [Owned<MTLBuffer>] = []
         var cursor: RemoteCursor??
         var hasContent = false
+        var suspended = false
+        var lostUpdates = false
 
         mutating func dropQueued() {
             tiles.removeAll()
+            dropUploads()
+        }
+
+        mutating func dropUploads() {
             uploads.removeAll()
             recycle(staging)
             staging.removeAll()
@@ -70,6 +76,8 @@ public final class RemoteDisplay: Sendable {
     public let device: MTLDevice
     private let inbox = Mutex(Inbox())
     private let renderer: Mutex<Renderer>
+    private let queue: Owned<MTL4CommandQueue>
+    private let attachedLayers = Mutex<[ObjectIdentifier: Int]>([:])
     private let changed = Mutex<ChangeHandler?>(nil)
 
     private static let stagingChunk = 8 << 20
@@ -78,11 +86,13 @@ public final class RemoteDisplay: Sendable {
     public init() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw Failure.setup("This device doesn't support Metal 4.") }
         self.device = device
-        renderer = Mutex(try Renderer(device: device))
+        let made = try Renderer(device: device)
+        queue = Owned(made.queue)
+        renderer = Mutex(made)
     }
 
     deinit {
-        renderer.withLock { $0.waitUntilIdle() }
+        renderer.withLock { _ = $0.waitUntilIdle() }
     }
 
     public func onChange(owner: AnyObject, _ handler: @escaping @Sendable () -> Void) {
@@ -101,14 +111,41 @@ public final class RemoteDisplay: Sendable {
         layer.framebufferOnly = true
         layer.isOpaque = true
         layer.maximumDrawableCount = 3
-        renderer.withLock { $0.queue.addResidencySet(layer.residencySet) }
+        let id = ObjectIdentifier(layer)
+        attachedLayers.withLock { counts in
+            counts[id, default: 0] += 1
+            if counts[id] == 1 { queue.value.addResidencySet(layer.residencySet) }
+        }
     }
 
     public func detach(_ layer: CAMetalLayer) {
-        renderer.withLock { renderer in
-            renderer.waitUntilIdle()
-            renderer.queue.removeResidencySet(layer.residencySet)
+        let idle = renderer.withLock { $0.waitUntilIdle() }
+        let id = ObjectIdentifier(layer)
+        attachedLayers.withLock { counts in
+            guard let count = counts[id] else { return }
+            if count > 1 {
+                counts[id] = count - 1
+                return
+            }
+            counts[id] = nil
+            if idle { queue.value.removeResidencySet(layer.residencySet) }
         }
+    }
+
+    public func suspend() {
+        inbox.withLock { $0.suspended = true }
+    }
+
+    @discardableResult
+    public func resume() -> Bool {
+        let lost = inbox.withLock { inbox -> Bool in
+            let lost = inbox.lostUpdates
+            inbox.suspended = false
+            inbox.lostUpdates = false
+            return lost
+        }
+        notify()
+        return lost
     }
 
     public var hasScreen: Bool { inbox.withLock { $0.hasContent } }
@@ -183,8 +220,9 @@ public final class RemoteDisplay: Sendable {
         return (buffer, 0)
     }
 
-    private func takeBatch() -> Batch {
+    private func takeBatch() -> Batch? {
         inbox.withLock { inbox in
+            guard !inbox.suspended else { return nil }
             let batch = Batch(
                 canvas: inbox.canvas,
                 tiles: inbox.tiles.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
@@ -202,9 +240,12 @@ public final class RemoteDisplay: Sendable {
         }
     }
 
-    private func recycle(_ buffers: [Owned<MTLBuffer>]) {
-        guard !buffers.isEmpty else { return }
-        inbox.withLock { $0.recycle(buffers) }
+    private func settle(_ result: Renderer.Result) {
+        guard result.dropped || !result.freed.isEmpty else { return }
+        inbox.withLock { inbox in
+            inbox.recycle(result.freed)
+            if result.dropped { inbox.lostUpdates = true }
+        }
     }
 
     public func draw(to drawable: CAMetalDrawable, scale: CGFloat, placement: (CGSize) -> Placement) {
@@ -212,29 +253,37 @@ public final class RemoteDisplay: Sendable {
         defer { roostSignposter.endInterval("Draw", signpost) }
         let drawable = Owned(drawable)
         renderer.withLock { renderer in
-            let batch = takeBatch()
+            guard let batch = takeBatch() else { return }
             let canvas = CGSize(width: batch.canvas.width, height: batch.canvas.height)
-            recycle(renderer.present(batch, into: drawable.value, scale: scale, placement: placement(canvas)))
+            settle(renderer.present(batch, into: drawable.value, scale: scale, placement: placement(canvas)))
         }
     }
 
     public func flush() {
+        let parked = inbox.withLock { inbox -> Bool in
+            guard inbox.suspended else { return false }
+            if !inbox.uploads.isEmpty { inbox.lostUpdates = true }
+            inbox.dropUploads()
+            return true
+        }
+        guard !parked else { return }
         renderer.withLock { renderer in
-            let batch = takeBatch()
-            guard !batch.isEmpty else { return }
-            recycle(renderer.submit(batch, into: nil, scale: 1, placement: nil))
+            guard let batch = takeBatch(), !batch.isEmpty else { return }
+            settle(renderer.submit(batch, into: nil, scale: 1, placement: nil))
         }
     }
 
     public func render(into target: MTLTexture, scale: CGFloat, placement: Placement) {
         let target = Owned(target)
         renderer.withLock { renderer in
-            recycle(renderer.submit(takeBatch(), into: target.value, scale: scale, placement: placement))
-            renderer.waitUntilIdle()
+            guard let batch = takeBatch() else { return }
+            settle(renderer.submit(batch, into: target.value, scale: scale, placement: placement))
+            _ = renderer.waitUntilIdle()
         }
     }
 
-    public func waitUntilIdle() {
+    @discardableResult
+    public func waitUntilIdle() -> Bool {
         renderer.withLock { $0.waitUntilIdle() }
     }
 }
@@ -257,6 +306,11 @@ private struct Owned<Value>: @unchecked Sendable {
 }
 
 private final class Renderer {
+    struct Result {
+        var freed: [Owned<MTLBuffer>]
+        var dropped = false
+    }
+
     private struct Frame {
         let allocator: MTL4CommandAllocator
         let commandBuffer: MTL4CommandBuffer
@@ -296,6 +350,7 @@ private final class Renderer {
 
     private static let uniformStride = 256
     private static let ringSize = 3
+    private static let frameWaitMS: UInt64 = 1000
 
     init(device: MTLDevice) throws {
         guard let queue = device.makeMTL4CommandQueue(), let frameEvent = device.makeSharedEvent() else {
@@ -417,9 +472,9 @@ private final class Renderer {
         return status == kCVReturnSuccess ? texture : nil
     }
 
-    private func beginFrame() -> (Int, [Owned<MTLBuffer>]) {
+    private func beginFrame() -> (Int, [Owned<MTLBuffer>])? {
         let index = Int(submitted % UInt64(frames.count))
-        waitForCompletion(of: frames[index].completion)
+        guard waitForCompletion(of: frames[index].completion) else { return nil }
         let freed = frames[index].staging
         frames[index].staging.removeAll()
         frames[index].retained.removeAll()
@@ -439,27 +494,27 @@ private final class Renderer {
         return (index, freed)
     }
 
-    func present(_ batch: RemoteDisplay.Batch, into drawable: CAMetalDrawable, scale: CGFloat, placement: RemoteDisplay.Placement) -> [Owned<MTLBuffer>] {
+    func present(_ batch: RemoteDisplay.Batch, into drawable: CAMetalDrawable, scale: CGFloat, placement: RemoteDisplay.Placement) -> Result {
         prepare(batch)
-        guard screenTexture != nil else { return batch.staging }
-        let (index, freed) = beginFrame()
+        guard screenTexture != nil else { return Result(freed: batch.staging) }
+        guard let (index, freed) = beginFrame() else { return Result(freed: batch.staging, dropped: true) }
         encode(batch, frame: index, into: drawable.texture, scale: scale, placement: placement)
         queue.waitForDrawable(drawable)
         queue.commit([frames[index].commandBuffer])
         finish(frame: index)
         queue.signalDrawable(drawable)
         drawable.present()
-        return freed
+        return Result(freed: freed)
     }
 
-    func submit(_ batch: RemoteDisplay.Batch, into target: MTLTexture?, scale: CGFloat, placement: RemoteDisplay.Placement?) -> [Owned<MTLBuffer>] {
+    func submit(_ batch: RemoteDisplay.Batch, into target: MTLTexture?, scale: CGFloat, placement: RemoteDisplay.Placement?) -> Result {
         prepare(batch)
-        guard let screen = screenTexture else { return batch.staging }
-        let (index, freed) = beginFrame()
+        guard let screen = screenTexture else { return Result(freed: batch.staging) }
+        guard let (index, freed) = beginFrame() else { return Result(freed: batch.staging, dropped: true) }
         encode(batch, frame: index, into: target ?? screen, scale: scale, placement: placement, extra: target)
         queue.commit([frames[index].commandBuffer])
         finish(frame: index)
-        return freed
+        return Result(freed: freed)
     }
 
     private func finish(frame index: Int) {
@@ -468,15 +523,15 @@ private final class Renderer {
         queue.signalEvent(frameEvent, value: submitted)
     }
 
-    func waitUntilIdle() {
+    func waitUntilIdle() -> Bool {
         waitForCompletion(of: submitted)
     }
 
-    private func waitForCompletion(of value: UInt64) {
-        guard value > 0 else { return }
-        while !frameEvent.wait(untilSignaledValue: value, timeoutMS: 1000) {
-            roostSignposter.emitEvent("GPU slow", "waiting for frame \(value)")
-        }
+    private func waitForCompletion(of value: UInt64) -> Bool {
+        guard value > 0 else { return true }
+        if frameEvent.wait(untilSignaledValue: value, timeoutMS: Self.frameWaitMS) { return true }
+        roostSignposter.emitEvent("GPU stalled", "gave up waiting for frame \(value)")
+        return false
     }
 
     private func growUniforms(_ frame: inout Frame, slots: Int) {

@@ -148,6 +148,35 @@ import Testing
         let out = try renderPixels(display, width: 867, height: 553, placement: .init(screen: CGRect(x: 0, y: 32, width: 867, height: 488), cursor: CGRect(x: 800, y: 200, width: 16, height: 16)))
         #expect(px(out, 867, 400, 300) == [10, 20, 200])
     }
+
+    @Test func `Suspended display sends no GPU work until resumed`() throws {
+        let display = try RemoteDisplay()
+        display.suspend()
+        display.apply(FrameUpdate(width: 64, height: 32, rects: [DirtyRect(x: 0, y: 0, width: 64, height: 32, pixels: solid(64, 32, bgr: (0, 200, 0)))]))
+        let placement = RemoteDisplay.Placement(screen: CGRect(x: 0, y: 0, width: 64, height: 32), cursor: nil)
+        let parked = try renderPixels(display, width: 64, height: 32, placement: placement)
+        #expect(px(parked, 64, 32, 16) == [0, 0, 0])
+        #expect(display.resume() == false)
+        let out = try renderPixels(display, width: 64, height: 32, placement: placement)
+        #expect(px(out, 64, 32, 16) == [0, 200, 0])
+    }
+
+    @Test func `Overflow while suspended is dropped and reported on resume`() throws {
+        let display = try RemoteDisplay()
+        display.suspend()
+        display.apply(FrameUpdate(width: 4096, height: 4096, rects: [DirtyRect(x: 0, y: 0, width: 4096, height: 4096, pixels: solid(4096, 4096, bgr: (1, 2, 3)))]))
+        #expect(display.resume() == true)
+        #expect(display.resume() == false)
+    }
+
+    @Test func `Waiting for an idle display is bounded`() throws {
+        let display = try RemoteDisplay()
+        display.apply(FrameUpdate(width: 64, height: 32, rects: [DirtyRect(x: 0, y: 0, width: 64, height: 32, pixels: solid(64, 32, bgr: (0, 200, 0)))]))
+        display.flush()
+        let start = ContinuousClock.now
+        #expect(display.waitUntilIdle())
+        #expect(ContinuousClock.now - start < .seconds(2))
+    }
 }
 
 @MainActor

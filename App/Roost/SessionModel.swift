@@ -447,6 +447,11 @@ final class SessionModel: Identifiable {
     }
 
     func sceneChanged(_ scene: ScenePhase) {
+        if scene == .background {
+            display?.suspend()
+        } else if display?.resume() == true {
+            refresh()
+        }
         switch scene {
         case .background:
             guard !pictureInPicture.isActive else { return }
