@@ -140,9 +140,9 @@ struct SessionView: View {
         }
         .task(id: model.phase) {
             guard model.phase == .connected, showBadge else { return }
-            withAnimation(.spring(duration: 0.3, bounce: 0)) { showInfo = true }
+            setInfo(true)
             try? await Task.sleep(for: .seconds(5))
-            withAnimation(.easeOut(duration: 0.2)) { showInfo = false }
+            setInfo(false)
         }
         .frame(width: size.width, height: size.height)
         .clipped()
@@ -277,7 +277,6 @@ struct SessionView: View {
                 .pickerStyle(.inline)
             } label: {
                 Label("Touch Mode: \(mode.rawValue)", systemImage: mode.symbol)
-                    .contentTransition(.symbolEffect(.replace))
             }
         }
         .visibilityPriority(.high)
@@ -298,7 +297,7 @@ struct SessionView: View {
 
         ToolbarItem {
             PerformanceButton(model: model) {
-                withAnimation(.snappy) { showInfo = true }
+                setInfo(true)
             }
             .popoverTip(BoltTip())
         }
@@ -306,7 +305,7 @@ struct SessionView: View {
 
         ToolbarOverflowMenu {
             Button("Connection Info", systemImage: "gauge.with.dots.needle.67percent") {
-                withAnimation(.snappy) { showInfo.toggle() }
+                setInfo(!showInfo)
             }
             Button("Right Click", systemImage: "cursorarrow.rays") {
                 model.click(at: model.pointer, button: .right)
@@ -343,6 +342,10 @@ struct SessionView: View {
         ToolbarItem(placement: .topBarPinnedTrailing) {
             Button("Disconnect", systemImage: "xmark", role: .close) { close() }
         }
+    }
+
+    private func setInfo(_ visible: Bool) {
+        withAnimation(visible ? .spring(duration: 0.3, bounce: 0) : .easeOut(duration: 0.2)) { showInfo = visible }
     }
 
     private func close() {
@@ -533,7 +536,7 @@ private struct ConnectingOverlay: View {
             if busy {
                 ProgressView(model.phase == .reconnecting ? "Reconnecting…" : model.stage)
                     .padding()
-                    .glassEffect(.regular, in: .rect(cornerRadius: 16))
+                    .background(.black.opacity(0.6), in: .rect(cornerRadius: 14))
                     .tint(.white)
                     .foregroundStyle(.white)
                     .transition(
@@ -709,7 +712,7 @@ private struct ConnectionBadge: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: 320, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 14))
+        .background(.black.opacity(0.65), in: .rect(cornerRadius: 12))
         .accessibilityElement(children: .combine)
     }
 

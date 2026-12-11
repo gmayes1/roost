@@ -126,7 +126,7 @@ private struct HoldRing: View {
         .scaleEffect(visible || reduceMotion ? 1 : 0.9)
         .onAppear {
             withAnimation(.linear(duration: TouchFeedback.holdDuration)) { progress = 1 }
-            withAnimation(.easeOut(duration: 0.12).delay(0.12)) { visible = true }
+            withAnimation(.easeOut(duration: 0.12).delay(0.2)) { visible = true }
         }
     }
 }
