@@ -22,22 +22,17 @@ struct SessionView: View {
 
     @Bindable var model: SessionModel
 
-    @State private var showInfo = false
+    @State private var badge = BadgeVisibility()
     @State private var mode: Mode = Mode(rawValue: UserDefaults.standard.string(forKey: Preferences.defaultTouchMode) ?? "") ?? .control
     @State private var showSettings = false
     @AppStorage(Preferences.fillWhenOpen) private var fillWhenOpen = true
     @AppStorage(Preferences.haptics) private var haptics = true
-    @AppStorage(Preferences.showBadge) private var showBadge = true
-    @AppStorage(Preferences.pointerSpeed) private var pointerSpeed = 1.0
     @State private var gestures = GestureScratch()
     @State private var feedback = TouchFeedback()
-    @AppStorage(Preferences.showLatency) private var showLatency = true
     @State private var softKeyboard = false
     @State private var hardware = HardwareInput()
     @State private var posture: DuoPosture = .unknown
     @State private var fillSize = CGSize.zero
-    @State private var showArrows = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focus: Focus?
 
     private enum Focus: Hashable { case canvas, keyboard }
@@ -58,9 +53,9 @@ struct SessionView: View {
                 case .split(let screen, let deck):
                     ZStack(alignment: .topLeading) {
                         Color.black
-                        screenCanvas(size: screen.size, fill: posture == .closed)
+                        ScreenCanvas(model: model, feedback: feedback, gestures: gestures, badge: badge, mode: mode, size: screen.size, fill: posture == .closed)
                             .offset(x: screen.minX, y: screen.minY)
-                        deckView(size: deck.size, screenSize: screen.size)
+                        TrackpadDeck(model: model, gestures: gestures, size: deck.size, screenSize: screen.size, showsKeyStrip: posture != .closed)
                             .offset(x: deck.minX, y: deck.minY)
                     }
                 }
@@ -97,172 +92,17 @@ struct SessionView: View {
         .modifier(SessionFeedback(view: self))
     }
 
-    private static let stripHeight: CGFloat = 44
-
     private var isDisplayMode: Bool { posture == .unknown || posture == .fullyOpen }
 
     private func displayLayout() -> some View {
         GeometryReader { full in
-            screenCanvas(size: full.size, fill: fillWhenOpen)
+            ScreenCanvas(model: model, feedback: feedback, gestures: gestures, badge: badge, mode: mode, size: full.size, fill: fillWhenOpen)
                 .onChange(of: full.size, initial: true) { _, size in
                     fillSize = size
                     model.matchDesktop(aspect: size.width / max(size.height, 1))
                 }
         }
         .ignoresSafeArea(edges: .vertical)
-    }
-
-    private func screenCanvas(size: CGSize, fill: Bool = false) -> some View {
-        let framing = model.framing
-        return ZStack {
-            Color.black
-            RemoteScreen(model: model)
-            FeedbackLayer(feedback: feedback)
-            ConnectingOverlay(model: model)
-        }
-        .overlay(alignment: .bottomTrailing) {
-            if showLatency {
-                LatencyReadout(model: model)
-                    .padding(12)
-            }
-        }
-        .overlay(alignment: .bottomLeading) {
-            if showInfo, model.phase == .connected {
-                ConnectionBadge(model: model)
-                    .padding(12)
-                    .transition(
-                        .asymmetric(
-                            insertion: reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95, anchor: .bottomLeading)),
-                            removal: .opacity
-                        )
-                    )
-            }
-        }
-        .task(id: model.phase) {
-            guard model.phase == .connected, showBadge else { return }
-            setInfo(true)
-            try? await Task.sleep(for: .seconds(5))
-            setInfo(false)
-        }
-        .frame(width: size.width, height: size.height)
-        .clipped()
-        .contentShape(.rect)
-        .onChange(of: size, initial: true) { _, newSize in
-            model.viewportChanged(newSize)
-            framing.setFrame(container: newSize, fill: fill)
-        }
-        .onChange(of: fill) {
-            framing.setFrame(container: size, fill: fill)
-        }
-        .gesture(primaryGesture)
-        .simultaneousGesture(magnifyGesture)
-        .gesture(SecondaryClickGesture { point in
-            feedback.tap(at: point, secondary: true)
-            model.click(at: framing.layout.remotePoint(for: point), button: .right)
-        })
-        .gesture(ScrollWheelGesture(began: { gestures.wheel.begin() }) { translation in
-            let ticks = gestures.wheel.ticks(for: translation)
-            if ticks.dx != 0 || ticks.dy != 0 { model.scroll(dx: ticks.dx, dy: ticks.dy) }
-        })
-        .onContinuousHover { phase in
-            guard case .active(let point) = phase, gestures.touch == nil else { return }
-            let remote = model.clamp(framing.layout.remotePoint(for: point))
-            if abs(remote.x - model.pointer.x) >= 1 || abs(remote.y - model.pointer.y) >= 1 {
-                model.move(to: remote)
-                framing.follow()
-            }
-        }
-    }
-
-    private func deckView(size: CGSize, screenSize: CGSize) -> some View {
-        VStack(spacing: 10) {
-            if posture != .closed {
-                keyStrip
-                    .frame(height: Self.stripHeight)
-            }
-            ZStack {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(.white.opacity(0.07))
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(.white.opacity(0.12), lineWidth: 1)
-                TipView(TrackpadTip())
-                    .tipBackground(.white.opacity(0.06))
-                    .padding(10)
-            }
-            .contentShape(.rect)
-            .gesture(
-                SpatialEventGesture()
-                    .onChanged { events in
-                        TrackpadTip.used = true
-                        feedTrackpad(events, padWidth: size.width, screenSize: screenSize)
-                    }
-                    .onEnded { events in feedTrackpad(events, padWidth: size.width, screenSize: screenSize, ending: true) }
-            )
-        }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
-        .frame(width: size.width, height: size.height)
-    }
-
-    private var keyStrip: some View {
-        HStack(spacing: 6) {
-            if showArrows {
-                stripButton(Image(systemName: "chevron.left"), label: "Back") {
-                    withAnimation(.snappy) { showArrows = false }
-                }
-                keyButton("←") { model.tap(Keysym.left, modifiers: model.takeStickyModifiers()) }
-                keyButton("↑") { model.tap(Keysym.up, modifiers: model.takeStickyModifiers()) }
-                keyButton("↓") { model.tap(Keysym.down, modifiers: model.takeStickyModifiers()) }
-                keyButton("→") { model.tap(Keysym.right, modifiers: model.takeStickyModifiers()) }
-            } else {
-                keyButton("esc") { model.tap(Keysym.escape, modifiers: model.takeStickyModifiers()) }
-                modifierToggle("⌘", Keysym.command)
-                modifierToggle("⌥", Keysym.option)
-                modifierToggle("⌃", Keysym.control)
-                modifierToggle("⇧", Keysym.shift)
-                stripButton(Image(systemName: "arrow.up.and.down.and.arrow.left.and.right"), label: "Arrow Keys") {
-                    withAnimation(.snappy) { showArrows = true }
-                }
-            }
-        }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.capsule)
-        .transition(.blurReplace)
-        .padding(.horizontal, 4)
-    }
-
-    private func stripButton(_ image: Image, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            image.frame(maxWidth: .infinity, minHeight: 28)
-        }
-        .accessibilityLabel(label)
-    }
-
-    private func feedTrackpad(_ events: SpatialEventCollection, padWidth: CGFloat, screenSize: CGSize, ending: Bool = false) {
-        let touches = events.filter { $0.kind == .touch }.map { event in
-            Trackpad.Touch(id: event.id.hashValue, location: event.location, ended: ending || event.phase != .active)
-        }
-        let actions = gestures.trackpad.update(touches, at: ProcessInfo.processInfo.systemUptime)
-        let gain = model.remoteSize.width / max(padWidth, 1) * 0.9 * pointerSpeed
-        for action in actions {
-            switch action {
-            case .move(let dx, let dy):
-                let boost = 1 + min(hypot(dx, dy) / 10, 2.5)
-                model.move(to: CGPoint(x: model.pointer.x + dx * gain * boost, y: model.pointer.y + dy * gain * boost))
-                model.framing.follow()
-            case .click(let right):
-                model.click(at: model.pointer, button: right ? .right : .left)
-            case .press:
-                model.press(at: model.pointer)
-            case .release:
-                model.release(at: model.pointer)
-            case .scroll(let dx, let dy):
-                model.scroll(dx: dx, dy: dy)
-            case .zoom(let scale):
-                model.framing.zoom(by: scale)
-                model.framing.follow()
-            }
-        }
     }
 
     @ToolbarContentBuilder
@@ -297,7 +137,7 @@ struct SessionView: View {
 
         ToolbarItem {
             PerformanceButton(model: model) {
-                setInfo(true)
+                badge.set(true)
             }
             .popoverTip(BoltTip())
         }
@@ -305,7 +145,7 @@ struct SessionView: View {
 
         ToolbarOverflowMenu {
             Button("Connection Info", systemImage: "gauge.with.dots.needle.67percent") {
-                setInfo(!showInfo)
+                badge.toggle()
             }
             Button("Right Click", systemImage: "cursorarrow.rays") {
                 model.click(at: model.pointer, button: .right)
@@ -344,13 +184,121 @@ struct SessionView: View {
         }
     }
 
-    private func setInfo(_ visible: Bool) {
-        withAnimation(visible ? .spring(duration: 0.3, bounce: 0) : .easeOut(duration: 0.2)) { showInfo = visible }
-    }
-
     private func close() {
         hardware.stop()
         model.close()
+    }
+
+    private var keyboardField: some View {
+        KeyInputField(isActive: $softKeyboard) { text in
+            guard !hardware.keyboardLive else { return }
+            let modifiers = model.takeStickyModifiers()
+            for character in text {
+                feedback.typed(String(character))
+                if character == "\n" {
+                    model.tap(Keysym.returnKey, modifiers: modifiers)
+                } else {
+                    model.type(String(character), modifiers: modifiers)
+                }
+            }
+        } deleteBackward: {
+            guard !hardware.keyboardLive else { return }
+            feedback.typed("⌫")
+            model.tap(Keysym.backspace, modifiers: model.takeStickyModifiers())
+        } accessory: {
+            KeyboardAccessory(model: model)
+        }
+        .frame(width: 1, height: 1)
+        .accessibilityHidden(true)
+    }
+
+    private func handleHardwareKey(_ press: KeyPress) -> KeyPress.Result {
+        guard !softKeyboard else { return .ignored }
+        guard !hardware.keyboardLive else { return .handled }
+        var modifiers: [UInt32] = []
+        if press.modifiers.contains(.command) { modifiers.append(Keysym.command) }
+        if press.modifiers.contains(.option) { modifiers.append(Keysym.option) }
+        if press.modifiers.contains(.control) { modifiers.append(Keysym.control) }
+        if press.modifiers.contains(.shift) { modifiers.append(Keysym.shift) }
+
+        let special: [KeyEquivalent: UInt32] = [
+            .return: Keysym.returnKey, .escape: Keysym.escape, .delete: Keysym.backspace,
+            .deleteForward: Keysym.delete, .tab: Keysym.tab, .upArrow: Keysym.up, .downArrow: Keysym.down,
+            .leftArrow: Keysym.left, .rightArrow: Keysym.right, .home: Keysym.home, .end: Keysym.end,
+            .pageUp: Keysym.pageUp, .pageDown: Keysym.pageDown,
+        ]
+        if let keysym = special[press.key] {
+            let symbols: [KeyEquivalent: String] = [
+                .return: "⏎", .escape: "⎋", .delete: "⌫", .deleteForward: "⌦", .tab: "⇥",
+                .upArrow: "↑", .downArrow: "↓", .leftArrow: "←", .rightArrow: "→",
+            ]
+            if let symbol = symbols[press.key] { feedback.typed(symbol) }
+            model.tap(keysym, modifiers: modifiers)
+            return .handled
+        }
+        guard !press.characters.isEmpty else { return .ignored }
+        let text = modifiers.isEmpty || modifiers == [Keysym.shift] ? press.characters : press.key.character.lowercased()
+        feedback.typed(modifiers.isEmpty || modifiers == [Keysym.shift] ? text : "⌘" + text.uppercased())
+        model.type(text, modifiers: modifiers)
+        return .handled
+    }
+}
+
+private struct ScreenCanvas: View {
+    let model: SessionModel
+    let feedback: TouchFeedback
+    let gestures: GestureScratch
+    let badge: BadgeVisibility
+    let mode: SessionView.Mode
+    let size: CGSize
+    let fill: Bool
+    @AppStorage(Preferences.showLatency) private var showLatency = true
+
+    var body: some View {
+        let framing = model.framing
+        ZStack {
+            Color.black
+            RemoteScreen(model: model)
+            FeedbackLayer(feedback: feedback)
+            ConnectingOverlay(model: model)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if showLatency {
+                LatencyReadout(model: model)
+                    .padding(12)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            BadgeOverlay(model: model, badge: badge)
+        }
+        .frame(width: size.width, height: size.height)
+        .clipped()
+        .contentShape(.rect)
+        .onChange(of: size, initial: true) { _, newSize in
+            model.viewportChanged(newSize)
+            framing.setFrame(container: newSize, fill: fill)
+        }
+        .onChange(of: fill) {
+            framing.setFrame(container: size, fill: fill)
+        }
+        .gesture(primaryGesture)
+        .simultaneousGesture(magnifyGesture)
+        .gesture(SecondaryClickGesture { point in
+            feedback.tap(at: point, secondary: true)
+            model.click(at: framing.layout.remotePoint(for: point), button: .right)
+        })
+        .gesture(ScrollWheelGesture(began: { gestures.wheel.begin() }) { translation in
+            let ticks = gestures.wheel.ticks(for: translation)
+            if ticks.dx != 0 || ticks.dy != 0 { model.scroll(dx: ticks.dx, dy: ticks.dy) }
+        })
+        .onContinuousHover { phase in
+            guard case .active(let point) = phase, gestures.touch == nil else { return }
+            let remote = model.clamp(framing.layout.remotePoint(for: point))
+            if abs(remote.x - model.pointer.x) >= 1 || abs(remote.y - model.pointer.y) >= 1 {
+                model.move(to: remote)
+                framing.follow()
+            }
+        }
     }
 
     private var primaryGesture: some Gesture {
@@ -461,67 +409,151 @@ struct SessionView: View {
                 model.framing.endGesture(zoomVelocity: value.velocity / max(value.magnification, 0.01))
             }
     }
+}
 
-    private var keyboardField: some View {
-        KeyInputField(isActive: $softKeyboard) { text in
-            guard !hardware.keyboardLive else { return }
-            let modifiers = model.takeStickyModifiers()
-            for character in text {
-                feedback.typed(String(character))
-                if character == "\n" {
-                    model.tap(Keysym.returnKey, modifiers: modifiers)
-                } else {
-                    model.type(String(character), modifiers: modifiers)
+private struct TrackpadDeck: View {
+    let model: SessionModel
+    let gestures: GestureScratch
+    let size: CGSize
+    let screenSize: CGSize
+    let showsKeyStrip: Bool
+    @AppStorage(Preferences.pointerSpeed) private var pointerSpeed = 1.0
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if showsKeyStrip {
+                KeyStrip(model: model)
+                    .frame(height: 44)
+            }
+            ZStack {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(.white.opacity(0.07))
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(.white.opacity(0.12), lineWidth: 1)
+                TipView(TrackpadTip())
+                    .tipBackground(.white.opacity(0.06))
+                    .padding(10)
+            }
+            .contentShape(.rect)
+            .gesture(
+                SpatialEventGesture()
+                    .onChanged { events in
+                        TrackpadTip.used = true
+                        feedTrackpad(events, padWidth: size.width, screenSize: screenSize)
+                    }
+                    .onEnded { events in feedTrackpad(events, padWidth: size.width, screenSize: screenSize, ending: true) }
+            )
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+        .frame(width: size.width, height: size.height)
+    }
+
+    private func feedTrackpad(_ events: SpatialEventCollection, padWidth: CGFloat, screenSize: CGSize, ending: Bool = false) {
+        let touches = events.filter { $0.kind == .touch }.map { event in
+            Trackpad.Touch(id: event.id.hashValue, location: event.location, ended: ending || event.phase != .active)
+        }
+        let actions = gestures.trackpad.update(touches, at: ProcessInfo.processInfo.systemUptime)
+        let gain = model.remoteSize.width / max(padWidth, 1) * 0.9 * pointerSpeed
+        for action in actions {
+            switch action {
+            case .move(let dx, let dy):
+                let boost = 1 + min(hypot(dx, dy) / 10, 2.5)
+                model.move(to: CGPoint(x: model.pointer.x + dx * gain * boost, y: model.pointer.y + dy * gain * boost))
+                model.framing.follow()
+            case .click(let right):
+                model.click(at: model.pointer, button: right ? .right : .left)
+            case .press:
+                model.press(at: model.pointer)
+            case .release:
+                model.release(at: model.pointer)
+            case .scroll(let dx, let dy):
+                model.scroll(dx: dx, dy: dy)
+            case .zoom(let scale):
+                model.framing.zoom(by: scale)
+                model.framing.follow()
+            }
+        }
+    }
+}
+
+private struct KeyStrip: View {
+    let model: SessionModel
+    @State private var showArrows = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if showArrows {
+                stripButton(Image(systemName: "chevron.left"), label: "Back") {
+                    withAnimation(.snappy) { showArrows = false }
+                }
+                KeyButton(title: "←") { model.tap(Keysym.left, modifiers: model.takeStickyModifiers()) }
+                KeyButton(title: "↑") { model.tap(Keysym.up, modifiers: model.takeStickyModifiers()) }
+                KeyButton(title: "↓") { model.tap(Keysym.down, modifiers: model.takeStickyModifiers()) }
+                KeyButton(title: "→") { model.tap(Keysym.right, modifiers: model.takeStickyModifiers()) }
+            } else {
+                KeyButton(title: "esc") { model.tap(Keysym.escape, modifiers: model.takeStickyModifiers()) }
+                ModifierToggle(model: model, title: "⌘", keysym: Keysym.command)
+                ModifierToggle(model: model, title: "⌥", keysym: Keysym.option)
+                ModifierToggle(model: model, title: "⌃", keysym: Keysym.control)
+                ModifierToggle(model: model, title: "⇧", keysym: Keysym.shift)
+                stripButton(Image(systemName: "arrow.up.and.down.and.arrow.left.and.right"), label: "Arrow Keys") {
+                    withAnimation(.snappy) { showArrows = true }
                 }
             }
-        } deleteBackward: {
-            guard !hardware.keyboardLive else { return }
-            feedback.typed("⌫")
-            model.tap(Keysym.backspace, modifiers: model.takeStickyModifiers())
-        } accessory: {
-            KeyboardAccessory(model: model)
         }
-        .frame(width: 1, height: 1)
-        .accessibilityHidden(true)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.capsule)
+        .transition(.blurReplace)
+        .padding(.horizontal, 4)
     }
 
-    private func keyButton(_ title: String, action: @escaping () -> Void) -> some View {
-        KeyButton(title: title, action: action)
-    }
-
-    private func modifierToggle(_ title: String, _ keysym: UInt32) -> some View {
-        ModifierToggle(model: model, title: title, keysym: keysym)
-    }
-
-    private func handleHardwareKey(_ press: KeyPress) -> KeyPress.Result {
-        guard !softKeyboard else { return .ignored }
-        guard !hardware.keyboardLive else { return .handled }
-        var modifiers: [UInt32] = []
-        if press.modifiers.contains(.command) { modifiers.append(Keysym.command) }
-        if press.modifiers.contains(.option) { modifiers.append(Keysym.option) }
-        if press.modifiers.contains(.control) { modifiers.append(Keysym.control) }
-        if press.modifiers.contains(.shift) { modifiers.append(Keysym.shift) }
-
-        let special: [KeyEquivalent: UInt32] = [
-            .return: Keysym.returnKey, .escape: Keysym.escape, .delete: Keysym.backspace,
-            .deleteForward: Keysym.delete, .tab: Keysym.tab, .upArrow: Keysym.up, .downArrow: Keysym.down,
-            .leftArrow: Keysym.left, .rightArrow: Keysym.right, .home: Keysym.home, .end: Keysym.end,
-            .pageUp: Keysym.pageUp, .pageDown: Keysym.pageDown,
-        ]
-        if let keysym = special[press.key] {
-            let symbols: [KeyEquivalent: String] = [
-                .return: "⏎", .escape: "⎋", .delete: "⌫", .deleteForward: "⌦", .tab: "⇥",
-                .upArrow: "↑", .downArrow: "↓", .leftArrow: "←", .rightArrow: "→",
-            ]
-            if let symbol = symbols[press.key] { feedback.typed(symbol) }
-            model.tap(keysym, modifiers: modifiers)
-            return .handled
+    private func stripButton(_ image: Image, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            image.frame(maxWidth: .infinity, minHeight: 28)
         }
-        guard !press.characters.isEmpty else { return .ignored }
-        let text = modifiers.isEmpty || modifiers == [Keysym.shift] ? press.characters : press.key.character.lowercased()
-        feedback.typed(modifiers.isEmpty || modifiers == [Keysym.shift] ? text : "⌘" + text.uppercased())
-        model.type(text, modifiers: modifiers)
-        return .handled
+        .accessibilityLabel(label)
+    }
+}
+
+private struct BadgeOverlay: View {
+    let model: SessionModel
+    let badge: BadgeVisibility
+    @AppStorage(Preferences.showBadge) private var showBadge = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if badge.isVisible, model.phase == .connected {
+                ConnectionBadge(model: model)
+                    .padding(12)
+                    .transition(
+                        .asymmetric(
+                            insertion: reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95, anchor: .bottomLeading)),
+                            removal: .opacity
+                        )
+                    )
+            }
+        }
+        .task(id: model.phase) {
+            guard model.phase == .connected, showBadge else { return }
+            badge.set(true)
+            try? await Task.sleep(for: .seconds(5))
+            badge.set(false)
+        }
+    }
+}
+
+@Observable
+private final class BadgeVisibility {
+    private(set) var isVisible = false
+
+    func set(_ visible: Bool) {
+        withAnimation(visible ? .spring(duration: 0.3, bounce: 0) : .easeOut(duration: 0.2)) { isVisible = visible }
+    }
+
+    func toggle() {
+        set(!isVisible)
     }
 }
 

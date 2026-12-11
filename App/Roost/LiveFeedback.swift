@@ -98,7 +98,7 @@ private struct RippleView: View {
     var body: some View {
         Circle()
             .strokeBorder(secondary ? Color.orange : .white, lineWidth: secondary ? 3 : 2)
-            .background(Circle().fill((secondary ? Color.orange : .white).opacity(0.18)))
+            .background { Circle().fill((secondary ? Color.orange : .white).opacity(0.18)) }
             .frame(width: 44, height: 44)
             .scaleEffect(reduceMotion ? 1 : (spread ? 1.4 : 0.6))
             .opacity(spread ? 0 : 0.9)

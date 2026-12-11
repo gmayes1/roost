@@ -83,7 +83,7 @@ enum Backend: Sendable {
     }
 }
 
-struct SessionError: Identifiable {
+struct SessionError: Identifiable, Equatable {
     let id = UUID()
     let title: String
     let message: String
