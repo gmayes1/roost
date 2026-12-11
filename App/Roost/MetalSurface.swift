@@ -60,7 +60,6 @@ struct MetalSurface: UIViewRepresentable {
             guard let loop else { return }
             loop.stop()
             self.loop = nil
-            display.detach(metalLayer)
         }
     }
 }
@@ -131,16 +130,13 @@ private nonisolated final class RenderLoop: NSObject, CAMetalDisplayLinkDelegate
     func stop() {
         display.removeOnChange(owner: self)
         viewport.removeOnChange(owner: self)
-        let finished = DispatchSemaphore(value: 0)
-        let queued = perform { loop in
+        perform { loop in
             loop.link?.invalidate()
             loop.link = nil
             loop.state.withLock { $0.runLoop = nil }
+            loop.display.detach(loop.layer)
             CFRunLoopStop(CFRunLoopGetCurrent())
-            finished.signal()
         }
-        if queued { finished.wait() }
-        display.waitUntilIdle()
     }
 
     @discardableResult
