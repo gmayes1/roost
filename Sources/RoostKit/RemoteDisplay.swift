@@ -79,6 +79,7 @@ public final class RemoteDisplay: Sendable {
     private let queue: Owned<MTL4CommandQueue>
     private let attachedLayers = Mutex<[ObjectIdentifier: Int]>([:])
     private let changed = Mutex<ChangeHandler?>(nil)
+    private let lost = Mutex<(@Sendable () -> Void)?>(nil)
 
     private static let stagingChunk = 8 << 20
     private static let stagingFlushThreshold = 64 << 20
@@ -102,6 +103,10 @@ public final class RemoteDisplay: Sendable {
 
     public func removeOnChange(owner: AnyObject) {
         changed.withLock { if $0?.isOwned(by: owner) == true { $0 = nil } }
+    }
+
+    public func onLostUpdates(_ handler: (@Sendable () -> Void)?) {
+        lost.withLock { $0 = handler }
     }
 
     public func attach(_ layer: CAMetalLayer) {
@@ -242,10 +247,17 @@ public final class RemoteDisplay: Sendable {
 
     private func settle(_ result: Renderer.Result) {
         guard result.dropped || !result.freed.isEmpty else { return }
-        inbox.withLock { inbox in
+        let report = inbox.withLock { inbox -> Bool in
             inbox.recycle(result.freed)
-            if result.dropped { inbox.lostUpdates = true }
+            guard result.dropped else { return false }
+            guard !inbox.suspended else {
+                inbox.lostUpdates = true
+                return false
+            }
+            inbox.lostUpdates = false
+            return true
         }
+        if report { lost.withLock { $0 }?() }
     }
 
     public func draw(to drawable: CAMetalDrawable, scale: CGFloat, placement: (CGSize) -> Placement) {

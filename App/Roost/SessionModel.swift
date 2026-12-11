@@ -166,6 +166,9 @@ final class SessionModel: Identifiable {
         display = try? RemoteDisplay()
         display?.setCursor(.dot)
         pictureInPicture.onStart = { [weak self] in self?.refresh() }
+        display?.onLostUpdates { [weak self] in
+            Task { @MainActor in self?.refresh() }
+        }
     }
 
     func connect() {
