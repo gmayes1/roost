@@ -51,12 +51,10 @@ struct SessionView: View {
                 case .display:
                     displayLayout()
                 case .split(let screen, let deck):
-                    ZStack(alignment: .topLeading) {
-                        Color.black
-                        ScreenCanvas(model: model, feedback: feedback, gestures: gestures, badge: badge, mode: mode, size: screen.size, fill: posture == .closed)
-                            .offset(x: screen.minX, y: screen.minY)
-                        TrackpadDeck(model: model, feedback: feedback, gestures: gestures, size: deck.size, screenSize: screen.size, showsKeyStrip: posture != .closed)
-                            .offset(x: deck.minX, y: deck.minY)
+                    SessionLayoutLab(model: model, posture: posture, screen: screen, deck: deck, mode: $mode, softKeyboard: $softKeyboard, disconnect: close) { size in
+                        ScreenCanvas(model: model, feedback: feedback, gestures: gestures, badge: badge, mode: mode, size: size, fill: posture == .closed)
+                    } pad: { size in
+                        TrackpadDeck(model: model, feedback: feedback, gestures: gestures, size: size, screenSize: screen.size, showsKeyStrip: false)
                     }
                 }
             }
@@ -479,7 +477,7 @@ private struct TrackpadDeck: View {
     }
 }
 
-private struct KeyStrip: View {
+struct KeyStrip: View {
     let model: SessionModel
     @State private var showArrows = false
 
@@ -607,7 +605,7 @@ private struct ClipboardMenu: View {
     }
 }
 
-private struct KeysMenu: View {
+struct KeysMenu: View {
     @Bindable var model: SessionModel
 
     var body: some View {
@@ -679,7 +677,7 @@ private struct TouchTracking {
     var rightClicked = false
 }
 
-private struct ModifierToggle: View {
+struct ModifierToggle: View {
     let model: SessionModel
     let title: String
     let keysym: UInt32
@@ -697,7 +695,7 @@ private struct ModifierToggle: View {
     }
 }
 
-private struct KeyButton: View {
+struct KeyButton: View {
     let title: String
     let action: () -> Void
 

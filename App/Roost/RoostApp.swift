@@ -16,7 +16,11 @@ struct RoostApp: App {
 
     var body: some Scene {
         WindowGroup {
-            HostListView()
+            if ProcessInfo.processInfo.arguments.contains("-SessionLab") {
+                SessionLabHarness()
+            } else {
+                HostListView()
+            }
         }
         .modelContainer(Self.container)
     }
