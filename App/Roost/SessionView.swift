@@ -55,7 +55,7 @@ struct SessionView: View {
                         Color.black
                         ScreenCanvas(model: model, feedback: feedback, gestures: gestures, badge: badge, mode: mode, size: screen.size, fill: posture == .closed)
                             .offset(x: screen.minX, y: screen.minY)
-                        TrackpadDeck(model: model, gestures: gestures, size: deck.size, screenSize: screen.size, showsKeyStrip: posture != .closed)
+                        TrackpadDeck(model: model, feedback: feedback, gestures: gestures, size: deck.size, screenSize: screen.size, showsKeyStrip: posture != .closed)
                             .offset(x: deck.minX, y: deck.minY)
                     }
                 }
@@ -117,7 +117,9 @@ struct SessionView: View {
                 .pickerStyle(.inline)
             } label: {
                 Label("Touch Mode: \(mode.rawValue)", systemImage: mode.symbol)
+                    .contentTransition(.symbolEffect(.replace))
             }
+            .animation(.snappy(duration: 0.2), value: mode)
         }
         .visibilityPriority(.high)
 
@@ -129,9 +131,11 @@ struct SessionView: View {
         }
 
         ToolbarItem {
-            Button(softKeyboard ? "Hide Keyboard" : "Keyboard", systemImage: "keyboard") {
+            Button(softKeyboard ? "Hide Keyboard" : "Keyboard", systemImage: softKeyboard ? "keyboard.chevron.compact.down" : "keyboard") {
                 softKeyboard.toggle()
             }
+            .contentTransition(.symbolEffect(.replace))
+            .animation(.snappy(duration: 0.2), value: softKeyboard)
         }
         .visibilityPriority(.high)
 
@@ -162,7 +166,7 @@ struct SessionView: View {
             Button("Reset Zoom", systemImage: "arrow.down.right.and.arrow.up.left") {
                 model.framing.reset(animated: true)
             }
-            ClipboardMenu(model: model)
+            ClipboardMenu(model: model, feedback: feedback)
             Menu("Mac Shortcuts", systemImage: "command") {
                 Button("Spotlight", systemImage: "magnifyingglass") {
                     model.tap(0x20, modifiers: [Keysym.command])
@@ -413,6 +417,7 @@ private struct ScreenCanvas: View {
 
 private struct TrackpadDeck: View {
     let model: SessionModel
+    let feedback: TouchFeedback
     let gestures: GestureScratch
     let size: CGSize
     let screenSize: CGSize
@@ -462,6 +467,7 @@ private struct TrackpadDeck: View {
                 model.move(to: CGPoint(x: model.pointer.x + dx * gain * boost, y: model.pointer.y + dy * gain * boost))
                 model.framing.follow()
             case .click(let right):
+                feedback.tap(at: model.framing.layout.viewPoint(for: model.pointer), secondary: right)
                 model.click(at: model.pointer, button: right ? .right : .left)
             case .press:
                 model.press(at: model.pointer)
@@ -587,6 +593,7 @@ private struct ConnectingOverlay: View {
 
 private struct ClipboardMenu: View {
     let model: SessionModel
+    let feedback: TouchFeedback
 
     var body: some View {
         Menu("Clipboard", systemImage: "doc.on.clipboard") {
@@ -594,6 +601,7 @@ private struct ClipboardMenu: View {
                 guard let text = strings.first else { return }
                 model.sendClipboard(text)
                 model.tap(0x76, modifiers: [Keysym.command])
+                feedback.typed("⌘V")
             }
             Button("Copy Mac Clipboard", systemImage: "doc.on.doc") {
                 UIPasteboard.general.string = model.remoteClipboard
@@ -629,7 +637,9 @@ private struct KeysMenu: View {
             }
         } label: {
             Label("Keys", systemImage: model.stickyModifiers.isEmpty ? "command" : "command.circle.fill")
+                .contentTransition(.symbolEffect(.replace))
         }
+        .animation(.snappy(duration: 0.2), value: model.stickyModifiers.isEmpty)
     }
 
     private func toggle(_ title: String, _ symbol: String, _ keysym: UInt32) -> some View {
@@ -643,10 +653,16 @@ private struct RemoteScreen: View {
     let model: SessionModel
 
     var body: some View {
-        if let display = model.display, model.hasFrame {
-            PictureInPictureLayer(pip: model.pictureInPicture)
-            MetalSurface(display: display, viewport: model.framing)
+        ZStack {
+            if let display = model.display, model.hasFrame {
+                ZStack {
+                    PictureInPictureLayer(pip: model.pictureInPicture)
+                    MetalSurface(display: display, viewport: model.framing)
+                }
+                .transition(.opacity)
+            }
         }
+        .animation(.easeOut(duration: 0.25), value: model.hasFrame)
     }
 }
 
@@ -681,6 +697,7 @@ private struct ModifierToggle: View {
         }
         .font(.body.weight(on ? .bold : .regular))
         .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+        .animation(.easeOut(duration: 0.15), value: on)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -878,10 +895,16 @@ extension SessionView {
             .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: model.clickCount) { _, _ in haptics }
             .sensoryFeedback(.selection, trigger: model.wantsHighPerformance) { _, _ in haptics }
             .sensoryFeedback(.impact(weight: .light, intensity: 0.4), trigger: model.streamScale) { _, _ in haptics }
+            .sensoryFeedback(.impact(weight: .medium, intensity: 0.5), trigger: model.pressCount) { _, _ in haptics }
+            .sensoryFeedback(.selection, trigger: mode) { _, _ in haptics }
+            .sensoryFeedback(trigger: model.stickyModifiers) { (old: [UInt32], new: [UInt32]) -> SensoryFeedback? in
+                haptics && abs(new.count - old.count) == 1 ? .selection : nil
+            }
             .sensoryFeedback(trigger: model.phase) { (old: SessionModel.Phase, new: SessionModel.Phase) -> SensoryFeedback? in
                 guard haptics else { return nil }
                 switch new {
                 case .connected: return .success
+                case .reconnecting: return .warning
                 case .disconnected where old == .connected: return .error
                 default: return nil
                 }
