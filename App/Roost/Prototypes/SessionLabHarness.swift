@@ -4,11 +4,13 @@ import SwiftUI
 struct SessionLabHarness: View {
     @State private var posture: DuoPosture
     private let pinned: Bool
+    private let variant: SessionLayoutVariant?
     @State private var model = SessionModel(title: "Studio", address: "studio.local", port: 5900, username: "", password: "", highPerformance: true)
     @State private var mode: SessionView.Mode = .control
     @State private var softKeyboard = false
 
-    init(posture: DuoPosture? = nil) {
+    init(posture: DuoPosture? = nil, variant: SessionLayoutVariant? = nil) {
+        self.variant = variant
         let argument = UserDefaults.standard.string(forKey: "labPosture")
         let resolved = posture ?? (argument == "closed" ? .closed : argument == "half" ? .partiallyOpen : nil)
         _posture = State(initialValue: resolved ?? .unknown)
@@ -36,13 +38,22 @@ struct SessionLabHarness: View {
                         deck: deck,
                         mode: $mode,
                         softKeyboard: $softKeyboard,
-                        disconnect: {}
+                        disconnect: {},
+                        pinned: variant
                     ) { size in
                         StandInScreen()
                             .frame(width: size.width, height: size.height)
                             .clipped()
                     } pad: { size in
                         StandInPad(size: size)
+                    } more: {
+                        Button("Connection Info", systemImage: "gauge.with.dots.needle.67percent") {}
+                        Button("Settings", systemImage: "gearshape") {}
+                        Menu("Clipboard", systemImage: "doc.on.clipboard") {
+                            Button("Paste to Mac", systemImage: "doc.on.clipboard") {}
+                        }
+                    } performance: {
+                        Button("Performance", systemImage: "bolt.fill") {}
                     }
                 }
             }
@@ -135,10 +146,22 @@ private struct StandInPad: View {
     }
 }
 
-#Preview("Half open") {
-    SessionLabHarness(posture: .partiallyOpen)
+#Preview("Current") {
+    SessionLabHarness(posture: .partiallyOpen, variant: .current)
 }
 
-#Preview("Closed") {
-    SessionLabHarness(posture: .closed)
+#Preview("Laptop") {
+    SessionLabHarness(posture: .partiallyOpen, variant: .laptop)
+}
+
+#Preview("Bare") {
+    SessionLabHarness(posture: .partiallyOpen, variant: .bare)
+}
+
+#Preview("Rail") {
+    SessionLabHarness(posture: .partiallyOpen, variant: .rail)
+}
+
+#Preview("Rail, closed") {
+    SessionLabHarness(posture: .closed, variant: .rail)
 }

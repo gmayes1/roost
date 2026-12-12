@@ -10,7 +10,7 @@ enum SessionLayoutVariant: String, CaseIterable, Identifiable {
     var id: Self { self }
 }
 
-struct SessionLayoutLab<Canvas: View, Pad: View>: View {
+struct SessionLayoutLab<Canvas: View, Pad: View, More: View, Performance: View>: View {
     let model: SessionModel
     let posture: DuoPosture
     let screen: CGRect
@@ -18,9 +18,14 @@ struct SessionLayoutLab<Canvas: View, Pad: View>: View {
     @Binding var mode: SessionView.Mode
     @Binding var softKeyboard: Bool
     let disconnect: () -> Void
+    var pinned: SessionLayoutVariant? = nil
     @ViewBuilder let canvas: (CGSize) -> Canvas
     @ViewBuilder let pad: (CGSize) -> Pad
-    @AppStorage("prototype.sessionLayout") private var variant: SessionLayoutVariant = .current
+    @ViewBuilder let more: () -> More
+    @ViewBuilder let performance: () -> Performance
+    @AppStorage("prototype.sessionLayout") private var stored: SessionLayoutVariant = .current
+
+    private var variant: SessionLayoutVariant { pinned ?? stored }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -32,7 +37,7 @@ struct SessionLayoutLab<Canvas: View, Pad: View>: View {
                 .offset(x: deck.minX, y: deck.minY)
         }
         .overlay(alignment: .top) {
-            PrototypePicker(selection: $variant)
+            PrototypePicker(selection: $stored)
                 .padding(.top, 24)
         }
         .toolbarVisibility(variant == .rail ? .hidden : .automatic, for: .navigationBar)
@@ -48,7 +53,7 @@ struct SessionLayoutLab<Canvas: View, Pad: View>: View {
         case .bare:
             BareDeck(model: model, size: deck.size, pad: pad)
         case .rail:
-            RailDeck(model: model, mode: $mode, softKeyboard: $softKeyboard, size: deck.size, disconnect: disconnect, pad: pad)
+            RailDeck(model: model, mode: $mode, softKeyboard: $softKeyboard, size: deck.size, disconnect: disconnect, pad: pad, more: more, performance: performance)
         }
     }
 }
@@ -208,13 +213,15 @@ private struct BareDeck<Pad: View>: View {
     }
 }
 
-private struct RailDeck<Pad: View>: View {
+private struct RailDeck<Pad: View, More: View, Performance: View>: View {
     let model: SessionModel
     @Binding var mode: SessionView.Mode
     @Binding var softKeyboard: Bool
     let size: CGSize
     let disconnect: () -> Void
     @ViewBuilder let pad: (CGSize) -> Pad
+    @ViewBuilder let more: () -> More
+    @ViewBuilder let performance: () -> Performance
 
     var body: some View {
         VStack(spacing: 0) {
@@ -235,19 +242,9 @@ private struct RailDeck<Pad: View>: View {
                         softKeyboard.toggle()
                     }
                     KeysMenu(model: model)
+                    performance()
                     Menu("More", systemImage: "ellipsis") {
-                        Button("Right Click", systemImage: "cursorarrow.rays") {
-                            model.click(at: model.pointer, button: .right)
-                        }
-                        Button("Picture in Picture", systemImage: "pip.enter") {
-                            model.pictureInPicture.start()
-                        }
-                        Button("Refresh Screen", systemImage: "arrow.clockwise") {
-                            model.refresh()
-                        }
-                        Button("Reset Zoom", systemImage: "arrow.down.right.and.arrow.up.left") {
-                            model.framing.reset(animated: true)
-                        }
+                        more()
                     }
                     Spacer(minLength: 0)
                     Button("Disconnect", systemImage: "xmark", role: .close, action: disconnect)

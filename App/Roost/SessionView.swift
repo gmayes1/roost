@@ -23,6 +23,7 @@ struct SessionView: View {
     @Bindable var model: SessionModel
 
     @State private var badge = BadgeVisibility()
+    @AppStorage("prototype.sessionLayout") private var labVariant: SessionLayoutVariant = .current
     @State private var mode: Mode = Mode(rawValue: UserDefaults.standard.string(forKey: Preferences.defaultTouchMode) ?? "") ?? .control
     @State private var showSettings = false
     @AppStorage(Preferences.fillWhenOpen) private var fillWhenOpen = true
@@ -55,6 +56,10 @@ struct SessionView: View {
                         ScreenCanvas(model: model, feedback: feedback, gestures: gestures, badge: badge, mode: mode, size: size, fill: posture == .closed)
                     } pad: { size in
                         TrackpadDeck(model: model, feedback: feedback, gestures: gestures, size: size, screenSize: screen.size, showsKeyStrip: false)
+                    } more: {
+                        moreActions
+                    } performance: {
+                        PerformanceButton(model: model) { badge.set(true) }
                     }
                 }
             }
@@ -119,7 +124,7 @@ struct SessionView: View {
         }
         .visibilityPriority(.high)
 
-        if posture == .closed {
+        if posture == .closed, labVariant == .current {
             ToolbarItem {
                 KeysMenu(model: model)
             }
@@ -142,43 +147,48 @@ struct SessionView: View {
         .visibilityPriority(ToolbarItemVisibilityPriority(higherThan: .high))
 
         ToolbarOverflowMenu {
-            Button("Connection Info", systemImage: "gauge.with.dots.needle.67percent") {
-                badge.toggle()
-            }
-            Button("Right Click", systemImage: "cursorarrow.rays") {
-                model.click(at: model.pointer, button: .right)
-            }
-            Button("Picture in Picture", systemImage: "pip.enter") {
-                model.pictureInPicture.start()
-            }
-            Button("Settings", systemImage: "gearshape") {
-                showSettings = true
-            }
-            Button("Refresh Screen", systemImage: "arrow.clockwise") {
-                model.refresh()
-            }
-            Button("Reset Zoom", systemImage: "arrow.down.right.and.arrow.up.left") {
-                model.framing.reset(animated: true)
-            }
-            ClipboardMenu(model: model, feedback: feedback)
-            Menu("Mac Shortcuts", systemImage: "command") {
-                Button("Spotlight", systemImage: "magnifyingglass") {
-                    model.tap(0x20, modifiers: [Keysym.command])
-                }
-                Button("Mission Control", systemImage: "rectangle.3.group") {
-                    model.tap(Keysym.up, modifiers: [Keysym.control])
-                }
-                Button("App Switcher", systemImage: "square.stack") {
-                    model.tap(Keysym.tab, modifiers: [Keysym.command])
-                }
-                Button("Force Quit…", systemImage: "xmark.octagon") {
-                    model.tap(Keysym.escape, modifiers: [Keysym.command, Keysym.option])
-                }
-            }
+            moreActions
         }
 
         ToolbarItem(placement: .topBarPinnedTrailing) {
             Button("Disconnect", systemImage: "xmark", role: .close) { close() }
+        }
+    }
+
+    @ViewBuilder
+    private var moreActions: some View {
+        Button("Connection Info", systemImage: "gauge.with.dots.needle.67percent") {
+            badge.toggle()
+        }
+        Button("Right Click", systemImage: "cursorarrow.rays") {
+            model.click(at: model.pointer, button: .right)
+        }
+        Button("Picture in Picture", systemImage: "pip.enter") {
+            model.pictureInPicture.start()
+        }
+        Button("Settings", systemImage: "gearshape") {
+            showSettings = true
+        }
+        Button("Refresh Screen", systemImage: "arrow.clockwise") {
+            model.refresh()
+        }
+        Button("Reset Zoom", systemImage: "arrow.down.right.and.arrow.up.left") {
+            model.framing.reset(animated: true)
+        }
+        ClipboardMenu(model: model, feedback: feedback)
+        Menu("Mac Shortcuts", systemImage: "command") {
+            Button("Spotlight", systemImage: "magnifyingglass") {
+                model.tap(0x20, modifiers: [Keysym.command])
+            }
+            Button("Mission Control", systemImage: "rectangle.3.group") {
+                model.tap(Keysym.up, modifiers: [Keysym.control])
+            }
+            Button("App Switcher", systemImage: "square.stack") {
+                model.tap(Keysym.tab, modifiers: [Keysym.command])
+            }
+            Button("Force Quit…", systemImage: "xmark.octagon") {
+                model.tap(Keysym.escape, modifiers: [Keysym.command, Keysym.option])
+            }
         }
     }
 
