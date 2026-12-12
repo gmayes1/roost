@@ -137,6 +137,7 @@ final class SessionModel: Identifiable {
     private(set) var stage = ""
     var stickyModifiers: [UInt32] = []
     private(set) var clickCount = 0
+    private(set) var pressCount = 0
     @ObservationIgnored var onClose: (() -> Void)?
     @ObservationIgnored let pictureInPicture = PictureInPicture()
     @ObservationIgnored private var pathWatcher: Task<Void, Never>?
@@ -626,6 +627,7 @@ final class SessionModel: Identifiable {
     func press(at point: CGPoint) {
         let p = clamp(point)
         pointer = p
+        pressCount += 1
         send { await $0.press(p) }
     }
 

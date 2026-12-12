@@ -117,7 +117,9 @@ struct SessionView: View {
                 .pickerStyle(.inline)
             } label: {
                 Label("Touch Mode: \(mode.rawValue)", systemImage: mode.symbol)
+                    .contentTransition(.symbolEffect(.replace))
             }
+            .animation(.snappy(duration: 0.2), value: mode)
         }
         .visibilityPriority(.high)
 
@@ -129,9 +131,11 @@ struct SessionView: View {
         }
 
         ToolbarItem {
-            Button(softKeyboard ? "Hide Keyboard" : "Keyboard", systemImage: "keyboard") {
+            Button(softKeyboard ? "Hide Keyboard" : "Keyboard", systemImage: softKeyboard ? "keyboard.chevron.compact.down" : "keyboard") {
                 softKeyboard.toggle()
             }
+            .contentTransition(.symbolEffect(.replace))
+            .animation(.snappy(duration: 0.2), value: softKeyboard)
         }
         .visibilityPriority(.high)
 
@@ -693,6 +697,7 @@ private struct ModifierToggle: View {
         }
         .font(.body.weight(on ? .bold : .regular))
         .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+        .animation(.easeOut(duration: 0.15), value: on)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -890,10 +895,16 @@ extension SessionView {
             .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: model.clickCount) { _, _ in haptics }
             .sensoryFeedback(.selection, trigger: model.wantsHighPerformance) { _, _ in haptics }
             .sensoryFeedback(.impact(weight: .light, intensity: 0.4), trigger: model.streamScale) { _, _ in haptics }
+            .sensoryFeedback(.impact(weight: .medium, intensity: 0.5), trigger: model.pressCount) { _, _ in haptics }
+            .sensoryFeedback(.selection, trigger: mode) { _, _ in haptics }
+            .sensoryFeedback(trigger: model.stickyModifiers) { (old: [UInt32], new: [UInt32]) -> SensoryFeedback? in
+                haptics && abs(new.count - old.count) == 1 ? .selection : nil
+            }
             .sensoryFeedback(trigger: model.phase) { (old: SessionModel.Phase, new: SessionModel.Phase) -> SensoryFeedback? in
                 guard haptics else { return nil }
                 switch new {
                 case .connected: return .success
+                case .reconnecting: return .warning
                 case .disconnected where old == .connected: return .error
                 default: return nil
                 }
