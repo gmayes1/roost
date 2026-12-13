@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		03015E259D06C73F5BBCF1AC /* PictureInPicture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FFE5864CF9D887C3431A801 /* PictureInPicture.swift */; };
 		04B585FA87D47450CEB63613 /* NearbyMacs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C0BC01CE85EA0C127DA9A4C /* NearbyMacs.swift */; };
+		0B2B919BB74D364214308BFB /* VisualizeTouches in Frameworks */ = {isa = PBXBuildFile; productRef = F765BEDDA66CFA39223769EA /* VisualizeTouches */; };
 		0C13DD809C01925F7E8655EE /* SessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EFD96BFCE26D89E2F5292BD /* SessionView.swift */; };
 		17CED9B269C921EDB140882A /* MouseGestures.swift in Sources */ = {isa = PBXBuildFile; fileRef = D86123991A96C5E374C88A8E /* MouseGestures.swift */; };
 		3CDC86ADC45711099E28ABB6 /* DecodeProbeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40777E41C01F30A625156988 /* DecodeProbeTests.swift */; };
@@ -79,6 +80,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				EAE46CF8C08A8EC16963D42B /* RoostKit in Frameworks */,
+				0B2B919BB74D364214308BFB /* VisualizeTouches in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -177,6 +179,7 @@
 			name = Roost;
 			packageProductDependencies = (
 				22DC2C9913EDD4F401A7D812 /* RoostKit */,
+				F765BEDDA66CFA39223769EA /* VisualizeTouches */,
 			);
 			productName = Roost;
 			productReference = 76764903F0C41339B67FE451 /* Roost.app */;
@@ -230,6 +233,7 @@
 			mainGroup = 79EDDC42C02814046DF8FA9D;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				4E2BD6938EFFCE6E9E10692B /* XCRemoteSwiftPackageReference "VisualizeTouches" */,
 				7C6EEBAB2876A75953493C30 /* XCLocalSwiftPackageReference "." */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -561,10 +565,26 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		4E2BD6938EFFCE6E9E10692B /* XCRemoteSwiftPackageReference "VisualizeTouches" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/robb/VisualizeTouches";
+			requirement = {
+				kind = exactVersion;
+				version = 0.0.2;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		22DC2C9913EDD4F401A7D812 /* RoostKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = RoostKit;
+		};
+		F765BEDDA66CFA39223769EA /* VisualizeTouches */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4E2BD6938EFFCE6E9E10692B /* XCRemoteSwiftPackageReference "VisualizeTouches" */;
+			productName = VisualizeTouches;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -1,6 +1,9 @@
 import SwiftData
 import SwiftUI
 import TipKit
+#if DEBUG
+import VisualizeTouches
+#endif
 
 @main
 struct RoostApp: App {
@@ -17,6 +20,9 @@ struct RoostApp: App {
     var body: some Scene {
         WindowGroup {
             HostListView()
+#if DEBUG
+                .visualizeTouches()
+#endif
         }
         .modelContainer(Self.container)
     }
