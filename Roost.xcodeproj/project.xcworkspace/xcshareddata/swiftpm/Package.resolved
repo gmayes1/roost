@@ -1,0 +1,15 @@
+{
+  "originHash" : "5a2070c336bf5771968b2a9035a69977c85e6b6ec93670598193887aa0213d22",
+  "pins" : [
+    {
+      "identity" : "visualizetouches",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/robb/VisualizeTouches",
+      "state" : {
+        "revision" : "af5cce4115b970f79c037b4b8ef48ccbcf96fda5",
+        "version" : "0.0.2"
+      }
+    }
+  ],
+  "version" : 3
+}

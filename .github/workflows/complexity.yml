@@ -1,0 +1,28 @@
+name: complexity
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  complexity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: fummicc1/swift-complexity@v1
+        with:
+          version: "1.7.0"
+          paths: "Sources App"
+          format: text
+          output-file: swift-complexity.txt
+          threshold: "10"
+          fail-on-threshold: "false"
+      - run: |
+          {
+            echo '```'
+            cat swift-complexity.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

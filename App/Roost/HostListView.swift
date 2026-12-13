@@ -1,5 +1,8 @@
 import SwiftData
 import SwiftUI
+#if DEBUG
+import VisualizeTouches
+#endif
 
 struct HostListView: View {
     @Environment(\.modelContext) private var context
@@ -96,6 +99,9 @@ struct HostListView: View {
             }
             .fullScreenCover(item: $session) { model in
                 SessionView(model: model)
+#if DEBUG
+                    .visualizeTouches()
+#endif
             }
         }
     }
