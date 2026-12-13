@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Testing
+
 @testable import RoostKit
 
 @Suite struct HPMediaSocketTests {
@@ -19,4 +20,3 @@ import Testing
         a.close()
     }
 }
-

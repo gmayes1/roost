@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Testing
+
 @testable import RoostKit
 
 @Suite struct BigUIntTests {
@@ -66,7 +67,10 @@ func hex(_ s: String) -> [UInt8] {
 
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["ROOST_TEST_SERVER"] != nil))
 struct TestServerTests {
-    struct Credentials: Decodable { let username: String; let password: String }
+    struct Credentials: Decodable {
+        let username: String
+        let password: String
+    }
 
     func loadCredentials() throws -> RFBCredentials {
         let url = URL(filePath: #filePath).deletingLastPathComponent()
@@ -95,7 +99,8 @@ struct TestServerTests {
                     for row in 0..<rect.height {
                         let src = row * rect.width * 4
                         let dst = ((rect.y + row) * width + rect.x) * 4
-                        mirror.replaceSubrange(dst..<(dst + rect.width * 4), with: rect.pixels[src..<(src + rect.width * 4)])
+                        mirror.replaceSubrange(
+                            dst..<(dst + rect.width * 4), with: rect.pixels[src..<(src + rect.width * 4)])
                     }
                 }
                 updates += 1
@@ -135,7 +140,8 @@ struct TestServerTests {
                 for row in 0..<rect.height {
                     let src = row * rect.width * 4
                     let dst = ((rect.y + row) * width + rect.x) * 4
-                    mirror.replaceSubrange(dst..<(dst + rect.width * 4), with: rect.pixels[src..<(src + rect.width * 4)])
+                    mirror.replaceSubrange(
+                        dst..<(dst + rect.width * 4), with: rect.pixels[src..<(src + rect.width * 4)])
                 }
             }
             updates += 1
@@ -174,8 +180,9 @@ struct TestServerTests {
     }
 
     @Test func `Rejects wrong password`() async throws {
-        let session = RFBSession(host: "127.0.0.1", port: 5999,
-                                 credentials: RFBCredentials(username: "roost-test", password: "wrong"))
+        let session = RFBSession(
+            host: "127.0.0.1", port: 5999,
+            credentials: RFBCredentials(username: "roost-test", password: "wrong"))
         await #expect(throws: RFBError.self) { try await session.start() }
     }
 }

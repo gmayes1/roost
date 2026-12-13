@@ -20,7 +20,8 @@ public struct ScrollAccumulator: Sendable {
             height: translation.y - last.y + remainder.height
         )
         last = translation
-        let x = Int(total.width / step), y = Int(total.height / step)
+        let x = Int(total.width / step)
+        let y = Int(total.height / step)
         remainder = CGSize(width: total.width - CGFloat(x) * step, height: total.height - CGFloat(y) * step)
         return (-x, -y)
     }

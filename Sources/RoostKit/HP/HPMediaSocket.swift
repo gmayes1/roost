@@ -68,10 +68,13 @@ public final class HPMediaSocket: @unchecked Sendable {
 
     public func close() {
         let tasks = lock.withLock {
-            defer { self.tasks = []; connection = nil }
+            defer {
+                self.tasks = []
+                connection = nil
+            }
             return self.tasks
         }
-        tasks.forEach { $0.cancel() }
+        for task in tasks { task.cancel() }
         outbound.finish()
         continuation.finish()
     }

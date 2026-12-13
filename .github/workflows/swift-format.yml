@@ -1,0 +1,17 @@
+name: swift-format
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  swift-format:
+    runs-on: ubuntu-latest
+    container: swift:6.4
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift format --version
+      - run: swift format lint --strict --recursive --parallel .

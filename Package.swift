@@ -5,7 +5,7 @@ let package = Package(
     name: "RoostKit",
     platforms: [.iOS("27.1"), .macOS("27.0")],
     products: [
-        .library(name: "RoostKit", targets: ["RoostKit"]),
+        .library(name: "RoostKit", targets: ["RoostKit"])
     ],
     targets: [
         .target(name: "RoostKit", resources: [.process("Display.metal")]),

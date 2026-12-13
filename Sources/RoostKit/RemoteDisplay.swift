@@ -85,7 +85,9 @@ public final class RemoteDisplay: Sendable {
     private static let stagingFlushThreshold = 64 << 20
 
     public init() throws {
-        guard let device = MTLCreateSystemDefaultDevice() else { throw Failure.setup("This device doesn't support Metal 4.") }
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            throw Failure.setup("This device doesn't support Metal 4.")
+        }
         self.device = device
         let made = try Renderer(device: device)
         queue = Owned(made.queue)
@@ -172,9 +174,12 @@ public final class RemoteDisplay: Sendable {
                 let length = rect.width * rect.height * 4
                 guard let (buffer, offset) = stage(&inbox, length) else { continue }
                 rect.pixels.span.bytes.withUnsafeBytes { bytes in
-                    (buffer.value.contents() + offset).copyMemory(from: bytes.baseAddress!, byteCount: min(length, bytes.count))
+                    (buffer.value.contents() + offset).copyMemory(
+                        from: bytes.baseAddress!, byteCount: min(length, bytes.count))
                 }
-                inbox.uploads.append(Upload(buffer: buffer, offset: offset, x: rect.x, y: rect.y, width: rect.width, height: rect.height))
+                inbox.uploads.append(
+                    Upload(buffer: buffer, offset: offset, x: rect.x, y: rect.y, width: rect.width, height: rect.height)
+                )
             }
             inbox.hasContent = true
             return inbox.stagedBytes >= Self.stagingFlushThreshold
@@ -221,7 +226,8 @@ public final class RemoteDisplay: Sendable {
         let buffer: Owned<MTLBuffer>
         if let index = inbox.freeStaging.firstIndex(where: { $0.value.length >= size }) {
             buffer = inbox.freeStaging.remove(at: index)
-        } else if let made = device.makeBuffer(length: size, options: [.storageModeShared, .cpuCacheModeWriteCombined]) {
+        } else if let made = device.makeBuffer(length: size, options: [.storageModeShared, .cpuCacheModeWriteCombined])
+        {
             buffer = Owned(made)
         } else {
             return nil
@@ -380,10 +386,11 @@ private final class Renderer {
         self.frameEvent = frameEvent
         let residency = try device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
         var frames: [Frame] = []
-        for _ in 0 ..< Self.ringSize {
+        for _ in 0..<Self.ringSize {
             guard let allocator = device.makeCommandAllocator(),
-                  let commandBuffer = device.makeCommandBuffer(),
-                  let uniforms = device.makeBuffer(length: Self.uniformStride * 8, options: .storageModeShared) else {
+                let commandBuffer = device.makeCommandBuffer(),
+                let uniforms = device.makeBuffer(length: Self.uniformStride * 8, options: .storageModeShared)
+            else {
                 throw RemoteDisplay.Failure.setup("This device doesn't support Metal 4.")
             }
             let set = try device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
@@ -447,7 +454,8 @@ private final class Renderer {
             if let old = screenTexture { retire(old) }
             screenTexture = nil
             if width > 0, height > 0 {
-                let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+                let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                    pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
                 descriptor.usage = [.shaderRead, .renderTarget]
                 descriptor.storageMode = .private
                 if let texture = device.makeTexture(descriptor: descriptor) {
@@ -462,12 +470,15 @@ private final class Renderer {
             if let old = cursorTexture { retire(old) }
             cursorTexture = nil
             if let cursor = change, cursor.width > 0, cursor.height > 0 {
-                let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: cursor.width, height: cursor.height, mipmapped: false)
+                let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                    pixelFormat: .bgra8Unorm, width: cursor.width, height: cursor.height, mipmapped: false)
                 descriptor.usage = .shaderRead
                 descriptor.storageMode = .shared
                 if let texture = device.makeTexture(descriptor: descriptor) {
                     cursor.pixels.span.bytes.withUnsafeBytes { bytes in
-                        texture.replace(region: MTLRegionMake2D(0, 0, cursor.width, cursor.height), mipmapLevel: 0, withBytes: bytes.baseAddress!, bytesPerRow: cursor.width * 4)
+                        texture.replace(
+                            region: MTLRegionMake2D(0, 0, cursor.width, cursor.height), mipmapLevel: 0,
+                            withBytes: bytes.baseAddress!, bytesPerRow: cursor.width * 4)
                     }
                     residency.addAllocation(texture)
                     residencyDirty = true
@@ -513,7 +524,9 @@ private final class Renderer {
         return (index, freed)
     }
 
-    func present(_ batch: RemoteDisplay.Batch, into drawable: CAMetalDrawable, scale: CGFloat, placement: RemoteDisplay.Placement) -> Result {
+    func present(
+        _ batch: RemoteDisplay.Batch, into drawable: CAMetalDrawable, scale: CGFloat, placement: RemoteDisplay.Placement
+    ) -> Result {
         prepare(batch)
         guard screenTexture != nil else { return Result(freed: batch.staging) }
         guard let (index, freed) = beginFrame() else { return Result(freed: batch.staging, dropped: true) }
@@ -526,7 +539,9 @@ private final class Renderer {
         return Result(freed: freed)
     }
 
-    func submit(_ batch: RemoteDisplay.Batch, into target: MTLTexture?, scale: CGFloat, placement: RemoteDisplay.Placement?) -> Result {
+    func submit(
+        _ batch: RemoteDisplay.Batch, into target: MTLTexture?, scale: CGFloat, placement: RemoteDisplay.Placement?
+    ) -> Result {
         prepare(batch)
         guard let screen = screenTexture else { return Result(freed: batch.staging) }
         guard let (index, freed) = beginFrame() else { return Result(freed: batch.staging, dropped: true) }
@@ -556,32 +571,45 @@ private final class Renderer {
     private func growUniforms(_ frame: inout Frame, slots: Int) {
         let needed = slots * Self.uniformStride
         guard frame.uniforms.length < needed,
-              let bigger = device.makeBuffer(length: max(needed, frame.uniforms.length * 2), options: .storageModeShared) else { return }
+            let bigger = device.makeBuffer(length: max(needed, frame.uniforms.length * 2), options: .storageModeShared)
+        else { return }
         residency.removeAllocation(frame.uniforms)
         residency.addAllocation(bigger)
         residency.commit()
         frame.uniforms = bigger
     }
 
-    private func setUniforms(_ buffer: MTLBuffer, slot: Int, rect: CGRect, scale: CGFloat, viewport: SIMD2<Float>) -> UInt64 {
+    private func setUniforms(_ buffer: MTLBuffer, slot: Int, rect: CGRect, scale: CGFloat, viewport: SIMD2<Float>)
+        -> UInt64
+    {
         let offset = slot * Self.uniformStride
         let uniforms = Uniforms(
-            rect: SIMD4(Float(rect.minX * scale), Float(rect.minY * scale), Float(rect.width * scale), Float(rect.height * scale)),
+            rect: SIMD4(
+                Float(rect.minX * scale), Float(rect.minY * scale), Float(rect.width * scale),
+                Float(rect.height * scale)),
             viewport: viewport
         )
         (buffer.contents() + offset).storeBytes(of: uniforms, as: Uniforms.self)
         return buffer.gpuAddress + UInt64(offset)
     }
 
-    private func encode(_ batch: RemoteDisplay.Batch, frame index: Int, into target: MTLTexture, scale: CGFloat, placement: RemoteDisplay.Placement?, extra: MTLTexture? = nil) {
+    private func encode(
+        _ batch: RemoteDisplay.Batch, frame index: Int, into target: MTLTexture, scale: CGFloat,
+        placement: RemoteDisplay.Placement?, extra: MTLTexture? = nil
+    ) {
         var frame = frames[index]
         var tiles: [(row: Int, luma: CVMetalTexture, chroma: CVMetalTexture, width: Int, height: Int)] = []
         for tile in batch.tiles {
             tile.buffer.withUnsafeBuffer { buffer in
                 guard CVPixelBufferGetPlaneCount(buffer) == 2,
-                      let luma = planeTexture(buffer, plane: 0, format: .r8Unorm),
-                      let chroma = planeTexture(buffer, plane: 1, format: .rg8Unorm) else { return }
-                tiles.append((tile.row, luma, chroma, CVPixelBufferGetWidthOfPlane(buffer, 0), CVPixelBufferGetHeightOfPlane(buffer, 0)))
+                    let luma = planeTexture(buffer, plane: 0, format: .r8Unorm),
+                    let chroma = planeTexture(buffer, plane: 1, format: .rg8Unorm)
+                else { return }
+                tiles.append(
+                    (
+                        tile.row, luma, chroma, CVPixelBufferGetWidthOfPlane(buffer, 0),
+                        CVPixelBufferGetHeightOfPlane(buffer, 0)
+                    ))
             }
         }
         frame.staging = batch.staging
@@ -647,11 +675,16 @@ private final class Renderer {
                     encoder.setRenderPipelineState(tilePipeline)
                     for (slot, tile) in tiles.enumerated() {
                         guard let luma = CVMetalTextureGetTexture(tile.luma),
-                              let chroma = CVMetalTextureGetTexture(tile.chroma) else { continue }
+                            let chroma = CVMetalTextureGetTexture(tile.chroma)
+                        else { continue }
                         let visible = min(tile.height, screen.height - tile.row)
                         guard visible > 0 else { continue }
-                        let address = setUniforms(frame.uniforms, slot: 2 + slot, rect: CGRect(x: 0, y: tile.row, width: tile.width, height: tile.height), scale: 1, viewport: viewport)
-                        encoder.setScissorRect(MTLScissorRect(x: 0, y: tile.row, width: min(tile.width, screen.width), height: visible))
+                        let address = setUniforms(
+                            frame.uniforms, slot: 2 + slot,
+                            rect: CGRect(x: 0, y: tile.row, width: tile.width, height: tile.height), scale: 1,
+                            viewport: viewport)
+                        encoder.setScissorRect(
+                            MTLScissorRect(x: 0, y: tile.row, width: min(tile.width, screen.width), height: visible))
                         tileTable.setAddress(address, index: 0)
                         tileTable.setTexture(luma.gpuResourceID, index: 0)
                         tileTable.setTexture(chroma.gpuResourceID, index: 1)
@@ -680,14 +713,17 @@ private final class Renderer {
                 encoder.barrier(afterQueueStages: after, beforeStages: .fragment, visibilityOptions: .device)
                 let viewport = SIMD2<Float>(Float(target.width), Float(target.height))
                 if let screen = screenTexture {
-                    screenTable.setAddress(setUniforms(frame.uniforms, slot: 0, rect: placement.screen, scale: scale, viewport: viewport), index: 0)
+                    screenTable.setAddress(
+                        setUniforms(frame.uniforms, slot: 0, rect: placement.screen, scale: scale, viewport: viewport),
+                        index: 0)
                     screenTable.setTexture(screen.gpuResourceID, index: 0)
                     encoder.setRenderPipelineState(screenPipeline)
                     encoder.setArgumentTable(screenTable, stages: [.vertex, .fragment])
                     encoder.drawPrimitives(primitiveType: .triangleStrip, vertexStart: 0, vertexCount: 4)
                 }
                 if let cursor = cursorTexture, let rect = placement.cursor {
-                    cursorTable.setAddress(setUniforms(frame.uniforms, slot: 1, rect: rect, scale: scale, viewport: viewport), index: 0)
+                    cursorTable.setAddress(
+                        setUniforms(frame.uniforms, slot: 1, rect: rect, scale: scale, viewport: viewport), index: 0)
                     cursorTable.setTexture(cursor.gpuResourceID, index: 0)
                     encoder.setRenderPipelineState(cursorPipeline)
                     encoder.setArgumentTable(cursorTable, stages: [.vertex, .fragment])

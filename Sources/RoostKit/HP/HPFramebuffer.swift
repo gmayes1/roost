@@ -70,10 +70,11 @@ public struct HPDisplayLayout: Equatable, Sendable {
                 horizontal = horizontal << 8 | UInt64(data[base + byte])
                 vertical = vertical << 8 | UInt64(data[base + 8 + byte])
             }
-            displays.append(HPDisplayRecord(
-                horizontalScale: Double(bitPattern: horizontal), verticalScale: Double(bitPattern: vertical),
-                displayID: HPWire.u32(data, base + 16), logical: logical, pixel: pixel
-            ))
+            displays.append(
+                HPDisplayRecord(
+                    horizontalScale: Double(bitPattern: horizontal), verticalScale: Double(bitPattern: vertical),
+                    displayID: HPWire.u32(data, base + 16), logical: logical, pixel: pixel
+                ))
         }
         return HPDisplayLayout(
             version: HPWire.u16(data, 0),
@@ -95,7 +96,9 @@ public enum HPRectangle: Equatable, Sendable {
 public struct HPFramebufferUpdate: Equatable, Sendable {
     public var rectangles: [HPRectangle]
 
-    public static func parse(_ bytes: [UInt8], from start: Int = 0) throws -> (update: HPFramebufferUpdate, consumed: Int)? {
+    public static func parse(_ bytes: [UInt8], from start: Int = 0) throws -> (
+        update: HPFramebufferUpdate, consumed: Int
+    )? {
         guard bytes.count - start >= 4 else { return nil }
         guard bytes[start] == 0x00 else { throw HPParseError.unknownMessage(bytes[start]) }
         let count = HPWire.u16(bytes, start + 2)
@@ -112,11 +115,13 @@ public struct HPFramebufferUpdate: Equatable, Sendable {
             switch encoding {
             case 1103:
                 guard bytes.count - position >= 36 else { return nil }
-                rectangles.append(.rekey(HPRekeyRectangle(
-                    generation: HPWire.u32(bytes, position),
-                    wrappedKey: Array(bytes[position + 4..<position + 20]),
-                    wrappedIV: Array(bytes[position + 20..<position + 36])
-                )))
+                rectangles.append(
+                    .rekey(
+                        HPRekeyRectangle(
+                            generation: HPWire.u32(bytes, position),
+                            wrappedKey: Array(bytes[position + 4..<position + 20]),
+                            wrappedIV: Array(bytes[position + 20..<position + 36])
+                        )))
                 position += 36
             case 1010, 1011, 1002, 1105, 1107, 1109, 1110:
                 guard bytes.count - position >= 2 else { return nil }
@@ -128,7 +133,9 @@ public struct HPFramebufferUpdate: Equatable, Sendable {
                 case 1010:
                     rectangles.append(.answer(payload))
                 case 1105:
-                    guard let layout = HPDisplayLayout.parse(payload) else { throw HPParseError.malformed("layout shorter than 20 bytes") }
+                    guard let layout = HPDisplayLayout.parse(payload) else {
+                        throw HPParseError.malformed("layout shorter than 20 bytes")
+                    }
                     rectangles.append(.layout(layout))
                 default:
                     rectangles.append(.skipped(encoding: encoding, length: length))
@@ -138,10 +145,12 @@ public struct HPFramebufferUpdate: Equatable, Sendable {
                 let cacheId = HPWire.u32(bytes, position)
                 let length = Int(HPWire.u32(bytes, position + 4))
                 guard bytes.count - position - 8 >= length else { return nil }
-                rectangles.append(.cursor(HPCursorRectangle(
-                    hotspotX: x, hotspotY: y, width: width, height: height, cacheId: cacheId,
-                    compressed: Array(bytes[position + 8..<position + 8 + length])
-                )))
+                rectangles.append(
+                    .cursor(
+                        HPCursorRectangle(
+                            hotspotX: x, hotspotY: y, width: width, height: height, cacheId: cacheId,
+                            compressed: Array(bytes[position + 8..<position + 8 + length])
+                        )))
                 position += 8 + length
             default:
                 throw HPParseError.unknownEncoding(encoding)
@@ -179,7 +188,8 @@ public struct HPHostStream: Sendable {
 
     public mutating func appendRecord(_ body: [UInt8]) {
         if buffer.count >= HPClipboard.headerLength, buffer[0] == 0x1f,
-           let total = HPClipboard.totalLength(header: buffer), buffer.count < total {
+            let total = HPClipboard.totalLength(header: buffer), buffer.count < total
+        {
             buffer.append(contentsOf: body.prefix(total - buffer.count))
         } else {
             buffer.append(contentsOf: body)
@@ -207,7 +217,9 @@ public struct HPHostStream: Sendable {
             buffer.removeFirst(4 + length)
             return .miscStatus(status)
         case 0x1f:
-            guard buffer.count >= HPClipboard.headerLength, let total = HPClipboard.totalLength(header: buffer) else { return nil }
+            guard buffer.count >= HPClipboard.headerLength, let total = HPClipboard.totalLength(header: buffer) else {
+                return nil
+            }
             guard buffer.count >= total else { return nil }
             let raw = Array(buffer[0..<total])
             buffer.removeFirst(total)
@@ -233,7 +245,8 @@ public struct HPSessionSelectPrompt: Equatable, Sendable {
     public static func parse(_ bytes: [UInt8]) -> HPSessionSelectPrompt? {
         guard bytes.count >= length, isPrompt(prefix: bytes) else { return nil }
         let nameBytes = bytes[12..<76].prefix { $0 != 0 }
-        return HPSessionSelectPrompt(capabilityFlags: HPWire.u32(bytes, 4), consoleUser: String(decoding: nameBytes, as: UTF8.self))
+        return HPSessionSelectPrompt(
+            capabilityFlags: HPWire.u32(bytes, 4), consoleUser: String(decoding: nameBytes, as: UTF8.self))
     }
 
     public func isAvailable(command: Int) -> Bool {

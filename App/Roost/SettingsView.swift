@@ -56,13 +56,17 @@ struct SettingsView: View {
                         Label {
                             Text("Fill the Open Screen")
                             Text("Edge to edge, no black bars")
-                        } icon: { Image(systemName: "rectangle.expand.vertical") }
+                        } icon: {
+                            Image(systemName: "rectangle.expand.vertical")
+                        }
                     }
                     Toggle(isOn: $matchMacShape) {
                         Label {
                             Text("Reshape the Mac's Display")
                             Text("Asks the Mac to match the Duo, then restores it")
-                        } icon: { Image(systemName: "aspectratio") }
+                        } icon: {
+                            Image(systemName: "aspectratio")
+                        }
                     }
                     Toggle(isOn: $showBadge) {
                         Label("Show Connection Info on Connect", systemImage: "gauge.with.dots.needle.67percent")
@@ -71,7 +75,9 @@ struct SettingsView: View {
                         Label {
                             Text("Show Live Latency")
                             Text("Round trip, frame rate and stream sharpness while connected")
-                        } icon: { Image(systemName: "stopwatch") }
+                        } icon: {
+                            Image(systemName: "stopwatch")
+                        }
                     }
                 } header: {
                     Text("Display")
@@ -82,19 +88,25 @@ struct SettingsView: View {
                         Label {
                             Text("Play Mac Sound")
                             Text("High Performance sessions")
-                        } icon: { Image(systemName: "speaker.wave.2") }
+                        } icon: {
+                            Image(systemName: "speaker.wave.2")
+                        }
                     }
                     Toggle(isOn: $syncClipboard) {
                         Label {
                             Text("Copy From Mac Automatically")
                             Text("What you copy on the Mac lands on this iPhone")
-                        } icon: { Image(systemName: "doc.on.clipboard") }
+                        } icon: {
+                            Image(systemName: "doc.on.clipboard")
+                        }
                     }
                     Toggle(isOn: $pipAutomatically) {
                         Label {
                             Text("Picture in Picture When Leaving")
                             Text("Keeps the Mac in a floating window")
-                        } icon: { Image(systemName: "pip") }
+                        } icon: {
+                            Image(systemName: "pip")
+                        }
                     }
                     Toggle(isOn: $haptics) {
                         Label("Haptics", systemImage: "hand.tap.fill")
@@ -120,20 +132,29 @@ struct SettingsView: View {
                         try? Tips.configure([.displayFrequency(.immediate)])
                         tipsReset = true
                     } label: {
-                        Label(tipsReset ? "Tips Will Show Again" : "Show Tips Again", systemImage: tipsReset ? "checkmark" : "lightbulb")
+                        Label(
+                            tipsReset ? "Tips Will Show Again" : "Show Tips Again",
+                            systemImage: tipsReset ? "checkmark" : "lightbulb")
                     }
                     .disabled(tipsReset)
                     DisclosureGroup {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("On the Mac, open System Settings → General → Sharing and turn on Screen Sharing. For High Performance, the Mac needs Apple silicon and macOS 14 or later.")
-                            Text("To reach the Mac away from home, install Tailscale on both and use the Mac's Tailscale name as its address.")
+                            Text(
+                                "On the Mac, open System Settings → General → Sharing and turn on Screen Sharing. For High Performance, the Mac needs Apple silicon and macOS 14 or later."
+                            )
+                            Text(
+                                "To reach the Mac away from home, install Tailscale on both and use the Mac's Tailscale name as its address."
+                            )
                         }
                         .font(.callout)
                         .foregroundStyle(.secondary)
                     } label: {
                         Label("Setting Up a Mac", systemImage: "questionmark.circle")
                     }
-                    LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
+                    LabeledContent(
+                        "Version",
+                        value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+                            ?? "1.0")
                 } header: {
                     Text("Help")
                 }

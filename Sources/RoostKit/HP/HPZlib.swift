@@ -34,7 +34,8 @@ public enum HPZlib {
                 var buffer = [UInt8](repeating: 0, count: capacity)
                 let written = data.withUnsafeBufferPointer { source in
                     buffer.withUnsafeMutableBufferPointer { destination in
-                        compression_encode_buffer(destination.baseAddress!, capacity, source.baseAddress!, data.count, nil, COMPRESSION_ZLIB)
+                        compression_encode_buffer(
+                            destination.baseAddress!, capacity, source.baseAddress!, data.count, nil, COMPRESSION_ZLIB)
                     }
                 }
                 if written > 0 {
@@ -79,7 +80,8 @@ public final class HPInflater {
         }
         if source.isEmpty { return [] }
         if !started {
-            guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else {
+            guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK
+            else {
                 throw HPZlibError.decodeFailed
             }
             started = true

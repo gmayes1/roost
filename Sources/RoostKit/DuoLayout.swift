@@ -41,7 +41,8 @@ public enum DuoLayout: Equatable, Sendable {
             let pad = max(fittedDeck - deckChrome, 0) * closedPadFraction
             let screenHeight = local.height - foldGap - deckChrome - pad
             let screen = CGRect(x: 0, y: 0, width: local.width, height: screenHeight)
-            let deck = CGRect(x: 0, y: screenHeight + foldGap, width: local.width, height: local.height - screenHeight - foldGap)
+            let deck = CGRect(
+                x: 0, y: screenHeight + foldGap, width: local.width, height: local.height - screenHeight - foldGap)
             return .split(screen: screen, deck: deck)
         }
     }

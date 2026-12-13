@@ -30,7 +30,7 @@ public struct HPTileSlot: Sendable, Equatable {
 
 public enum HPTileStacking {
     public static func slots(tileCount: Int, slotHeight: Int, canvasHeight: Int) -> [HPTileSlot] {
-        (0 ..< max(tileCount, 0)).map { i in
+        (0..<max(tileCount, 0)).map { i in
             let origin = i * slotHeight
             return HPTileSlot(index: i, originY: origin, height: max(0, min(slotHeight, canvasHeight - origin)))
         }
@@ -111,12 +111,12 @@ public final class HPVideoDecoder {
     private func enqueue(nals: [HPNALUnit], tile: Int) {
         for nal in nals {
             switch nal.type {
-            case 32 ... 34:
+            case 32...34:
                 finishPending()
                 let update = parameterSets.ingest(nal.bytes)
                 if update.spsChanged { invalidateSession() }
                 if update.changed { formatStale = true }
-            case 0 ... 31:
+            case 0...31:
                 decodeVCL(nal, tile: tile)
             default:
                 break
@@ -146,7 +146,10 @@ public final class HPVideoDecoder {
                 continue
             }
             let height = CVPixelBufferGetHeight(image)
-            outputs.append(.frame(HPDecodedFrame(tile: item.tile, pixelBuffer: CVReadOnlyPixelBuffer(unsafeBuffer: image), height: height)))
+            outputs.append(
+                .frame(
+                    HPDecodedFrame(
+                        tile: item.tile, pixelBuffer: CVReadOnlyPixelBuffer(unsafeBuffer: image), height: height)))
         }
         pending.removeAll(keepingCapacity: true)
     }
@@ -188,10 +191,12 @@ public final class HPVideoDecoder {
             return
         }
         var prefix = UInt32(nal.bytes.count).bigEndian
-        status = CMBlockBufferReplaceDataBytes(with: &prefix, blockBuffer: block, offsetIntoDestination: 0, dataLength: 4)
+        status = CMBlockBufferReplaceDataBytes(
+            with: &prefix, blockBuffer: block, offsetIntoDestination: 0, dataLength: 4)
         if status == noErr {
             status = nal.bytes.withUnsafeBytes {
-                CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block, offsetIntoDestination: 4, dataLength: $0.count)
+                CMBlockBufferReplaceDataBytes(
+                    with: $0.baseAddress!, blockBuffer: block, offsetIntoDestination: 4, dataLength: $0.count)
             }
         }
         guard status == noErr else {
@@ -200,7 +205,8 @@ public final class HPVideoDecoder {
         }
         counter += 1
         var timing = CMSampleTimingInfo(
-            duration: .invalid, presentationTimeStamp: CMTime(value: counter, timescale: 90000), decodeTimeStamp: .invalid)
+            duration: .invalid, presentationTimeStamp: CMTime(value: counter, timescale: 90000),
+            decodeTimeStamp: .invalid)
         var size = length
         var sample: CMSampleBuffer?
         status = CMSampleBufferCreateReady(

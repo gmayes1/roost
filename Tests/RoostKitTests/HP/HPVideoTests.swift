@@ -1,6 +1,7 @@
 import CoreVideo
 import Foundation
 import Testing
+
 @testable import RoostKit
 
 private func hpHex(_ s: String) -> [UInt8] {
@@ -9,7 +10,7 @@ private func hpHex(_ s: String) -> [UInt8] {
     var i = clean.startIndex
     while i < clean.endIndex {
         let j = clean.index(i, offsetBy: 2)
-        out.append(UInt8(clean[i ..< j], radix: 16)!)
+        out.append(UInt8(clean[i..<j], radix: 16)!)
         i = j
     }
     return out
@@ -73,7 +74,8 @@ struct HPDepacketizerTests {
 
     @Test func `First DONL of a unit is 7`() {
         var d = HPHEVCDepacketizer()
-        let nals = d.depacketize(packet(seq: 1, payload: hpHex("62019300070102")))
+        let nals =
+            d.depacketize(packet(seq: 1, payload: hpHex("62019300070102")))
             + d.depacketize(packet(seq: 2, payload: hpHex("6001 0007 0003 4001aa")))
         #expect(nals.first?.donl == 7)
     }
@@ -93,8 +95,12 @@ struct HPParameterSetTests {
         let plain = hpHex("4401c172860c4224")
         #expect(HPParameterSets.ppsID(of: wavefront) == 0)
         #expect(HPParameterSets.ppsID(of: plain) == 0)
-        #expect(HPParameterSets.parsePPS(wavefront) == HPPPSInfo(id: 0, spsID: 0, tilesEnabled: false, entropyCodingSyncEnabled: true))
-        #expect(HPParameterSets.parsePPS(plain) == HPPPSInfo(id: 0, spsID: 0, tilesEnabled: false, entropyCodingSyncEnabled: false))
+        #expect(
+            HPParameterSets.parsePPS(wavefront)
+                == HPPPSInfo(id: 0, spsID: 0, tilesEnabled: false, entropyCodingSyncEnabled: true))
+        #expect(
+            HPParameterSets.parsePPS(plain)
+                == HPPPSInfo(id: 0, spsID: 0, tilesEnabled: false, entropyCodingSyncEnabled: false))
     }
 
     @Test func `Caches and detects SPS change`() {
@@ -111,16 +117,17 @@ struct HPParameterSetTests {
         #expect(sets.orderedSets == [hpHex("4001aa"), hpHex("4201cc"), hpHex("440140"), hpHex("440138")])
     }
 
-    @Test(arguments: 0 ... 40) func `IRAP types`(nalType: Int) {
-        #expect(HPParameterSets.isIRAP(nalType: nalType) == (16 ... 21).contains(nalType))
+    @Test(arguments: 0...40) func `IRAP types`(nalType: Int) {
+        #expect(HPParameterSets.isIRAP(nalType: nalType) == (16...21).contains(nalType))
     }
 }
 
 @Suite("Tile groups")
 struct HPTileGroupTests {
-    private func feed(_ tracker: inout HPTileGroupTracker, base: UInt32, count: Int = 4, packets: Int = 5, at t: Double) {
-        for i in 0 ..< count {
-            for _ in 0 ..< packets { tracker.observe(ssrc: base + UInt32(i), at: t) }
+    private func feed(_ tracker: inout HPTileGroupTracker, base: UInt32, count: Int = 4, packets: Int = 5, at t: Double)
+    {
+        for i in 0..<count {
+            for _ in 0..<packets { tracker.observe(ssrc: base + UInt32(i), at: t) }
         }
     }
 
@@ -137,7 +144,7 @@ struct HPTileGroupTests {
     @Test func `Needs 5 packets on every SSRC`() {
         var tracker = HPTileGroupTracker(tileCount: 4)
         feed(&tracker, base: 100, count: 3, at: 0)
-        for _ in 0 ..< 4 { tracker.observe(ssrc: 103, at: 0) }
+        for _ in 0..<4 { tracker.observe(ssrc: 103, at: 0) }
         #expect(tracker.evaluate(now: 0.5) == nil)
         tracker.observe(ssrc: 103, at: 0.5)
         #expect(tracker.evaluate(now: 0.6) == HPTileGroup(base: 100, count: 4))
@@ -145,7 +152,7 @@ struct HPTileGroupTests {
 
     @Test func `Run must be consecutive`() {
         var tracker = HPTileGroupTracker(tileCount: 4)
-        for s: UInt32 in [100, 101, 103, 104] { for _ in 0 ..< 5 { tracker.observe(ssrc: s, at: 0) } }
+        for s: UInt32 in [100, 101, 103, 104] { for _ in 0..<5 { tracker.observe(ssrc: s, at: 0) } }
         #expect(tracker.evaluate(now: 1) == nil)
     }
 
@@ -227,7 +234,7 @@ struct HPAccessUnitTests {
     private func unit(
         ssrc: UInt32 = 1, from seq: UInt16, ts: UInt32, donl: UInt16, type: UInt8 = 1, count: Int = 1, at t: Double = 0
     ) -> [HPVideoPacket] {
-        (0 ..< count).map { i in
+        (0..<count).map { i in
             let s = seq &+ UInt16(i)
             let payload: [UInt8]
             if count == 1 {
@@ -425,7 +432,11 @@ private final class FrameLog {
             switch output {
             case .frame(let f):
                 f.pixelBuffer.withUnsafeBuffer { buffer in
-                    frames.append((f.tile, CVPixelBufferGetPixelFormatType(buffer), CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer), f.height))
+                    frames.append(
+                        (
+                            f.tile, CVPixelBufferGetPixelFormatType(buffer), CVPixelBufferGetWidth(buffer),
+                            CVPixelBufferGetHeight(buffer), f.height
+                        ))
                 }
             case .problem(let p):
                 problems.append(p)
@@ -433,7 +444,9 @@ private final class FrameLog {
         }
     }
 
-    var snapshot: (frames: [(tile: Int, format: OSType, width: Int, height: Int, reported: Int)], problems: [HPDecoderProblem]) {
+    var snapshot:
+        (frames: [(tile: Int, format: OSType, width: Int, height: Int, reported: Int)], problems: [HPDecoderProblem])
+    {
         (frames, problems)
     }
 }
@@ -453,7 +466,7 @@ private func annexBNALs(_ data: [UInt8]) -> [[UInt8]] {
     for (k, s) in starts.enumerated() {
         var end = k + 1 < starts.count ? starts[k + 1].start : data.count
         while end > s.payload, data[end - 1] == 0 { end -= 1 }
-        out.append(Array(data[s.payload ..< end]))
+        out.append(Array(data[s.payload..<end]))
     }
     return out
 }
@@ -480,7 +493,10 @@ private func encodeHEVC444() throws -> [UInt8]? {
     return [UInt8](try Data(contentsOf: out))
 }
 
-@Suite("Video decoder", .enabled(if: FileManager.default.isExecutableFile(atPath: ffmpeg), "needs ffmpeg with libx265 to encode test streams"))
+@Suite(
+    "Video decoder",
+    .enabled(
+        if: FileManager.default.isExecutableFile(atPath: ffmpeg), "needs ffmpeg with libx265 to encode test streams"))
 struct HPVideoDecoderTests {
     @Test func `Decodes generated HEVC 4:4:4 to 444f`() throws {
         let stream = try #require(try encodeHEVC444())

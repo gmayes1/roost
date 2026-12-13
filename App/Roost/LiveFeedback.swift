@@ -78,13 +78,17 @@ struct FeedbackLayer: View {
                     .padding(.bottom, 24)
                     .transition(
                         .asymmetric(
-                            insertion: reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)),
+                            insertion: reduceMotion
+                                ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)),
                             removal: .opacity
                         )
                     )
             }
         }
-        .animation(feedback.echo.isEmpty ? .easeOut(duration: 0.2) : .spring(duration: 0.25, bounce: 0), value: feedback.echo.isEmpty)
+        .animation(
+            feedback.echo.isEmpty ? .easeOut(duration: 0.2) : .spring(duration: 0.25, bounce: 0),
+            value: feedback.echo.isEmpty
+        )
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -103,7 +107,9 @@ private struct RippleView: View {
             .scaleEffect(reduceMotion ? 1 : (spread ? 1.4 : 0.6))
             .opacity(spread ? 0 : 0.9)
             .onAppear {
-                withAnimation(reduceMotion ? .easeOut(duration: 0.25) : .spring(duration: 0.4, bounce: 0)) { spread = true }
+                withAnimation(reduceMotion ? .easeOut(duration: 0.25) : .spring(duration: 0.4, bounce: 0)) {
+                    spread = true
+                }
             }
     }
 }
@@ -158,7 +164,9 @@ struct LatencyReadout: View {
             .animation(.easeOut(duration: 0.2), value: color(ms: ms, loss: stats.loss))
             .animation(.spring(duration: 0.3, bounce: 0), value: model.streamScale)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Round trip \(ms.map { "\($0) milliseconds" } ?? "unknown"), \(stats.picturesPerSecond) frames per second")
+            .accessibilityLabel(
+                "Round trip \(ms.map { "\($0) milliseconds" } ?? "unknown"), \(stats.picturesPerSecond) frames per second"
+            )
             .transition(.blurReplace)
         }
     }

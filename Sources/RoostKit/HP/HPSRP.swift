@@ -52,7 +52,9 @@ public struct HPSRPClient: Sendable {
         let iterations = try r.u64()
         let options = try r.bytes(Int(try r.u16()))
         guard iterations <= 1_000_000 else { throw Failure.iterationsTooHigh(iterations) }
-        return Challenge(modulus: modulus, generator: generator, salt: salt, serverPublic: serverPublic, iterations: iterations, options: options)
+        return Challenge(
+            modulus: modulus, generator: generator, salt: salt, serverPublic: serverPublic, iterations: iterations,
+            options: options)
     }
 
     static func modulusLengthOffset(_ body: [UInt8]) throws -> Int {
@@ -63,7 +65,8 @@ public struct HPSRPClient: Sendable {
             guard g + 3 <= body.count, body[g] == 0, body[g + 1] == 1 else { continue }
             return offset
         }
-        throw Failure.malformedChallenge("no modulus in header " + body.prefix(16).map { String(format: "%02x", $0) }.joined())
+        throw Failure.malformedChallenge(
+            "no modulus in header " + body.prefix(16).map { String(format: "%02x", $0) }.joined())
     }
 
     public static func prove(_ challenge: Challenge, password: String, privateKey: [UInt8]? = nil) throws -> Proof {
@@ -91,7 +94,8 @@ public struct HPSRPClient: Sendable {
         let s = base.power(a + u * x, modulus: n)
         let key = sha512(s.bigEndianBytes(count: padLength))
 
-        let hn = sha512(nBytes), hg = sha512(padG)
+        let hn = sha512(nBytes)
+        let hg = sha512(padG)
         let xored = zip(hn, hg).map { $0 ^ $1 }
         let m1 = sha512(xored + sha512([]) + challenge.salt + padA + challenge.serverPublic + key)
         let wrap = Array(SHA256.hash(data: key).prefix(16))
@@ -137,7 +141,10 @@ public struct HPSRPClient: Sendable {
 }
 
 public enum HPRSA {
-    public enum Failure: Error { case badKey, encrypt(String) }
+    public enum Failure: Error {
+        case badKey
+        case encrypt(String)
+    }
 
     public static func encryptPKCS1(_ plaintext: [UInt8], spki: [UInt8]) throws -> [UInt8] {
         let pkcs1 = try rsaPublicKey(fromSPKI: spki)
@@ -181,7 +188,8 @@ struct HPDERReader {
     mutating func element(tag: UInt8) throws -> [UInt8] {
         guard offset + 2 <= bytes.count, bytes[offset] == tag else { throw HPRSA.Failure.badKey }
         offset += 1
-        var length = Int(bytes[offset]); offset += 1
+        var length = Int(bytes[offset])
+        offset += 1
         if length & 0x80 != 0 {
             let count = length & 0x7f
             guard count <= 4, offset + count <= bytes.count else { throw HPRSA.Failure.badKey }
@@ -212,5 +220,5 @@ public struct HPByteReader {
     public mutating func u64() throws -> UInt64 { try bytes(8).reduce(0) { $0 << 8 | UInt64($1) } }
 }
 
-fileprivate func srpBE16(_ v: UInt16) -> [UInt8] { [UInt8(v >> 8), UInt8(v & 0xff)] }
-fileprivate func srpBE32(_ v: UInt32) -> [UInt8] { (0..<4).map { UInt8((v >> (24 - 8 * UInt32($0))) & 0xff) } }
+private func srpBE16(_ v: UInt16) -> [UInt8] { [UInt8(v >> 8), UInt8(v & 0xff)] }
+private func srpBE32(_ v: UInt32) -> [UInt8] { (0..<4).map { UInt8((v >> (24 - 8 * UInt32($0))) & 0xff) } }

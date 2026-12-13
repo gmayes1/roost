@@ -219,7 +219,11 @@ final class SessionModel: Identifiable {
     }
 
     func toggleSticky(_ keysym: UInt32) {
-        if stickyModifiers.contains(keysym) { stickyModifiers.removeAll { $0 == keysym } } else { stickyModifiers.append(keysym) }
+        if stickyModifiers.contains(keysym) {
+            stickyModifiers.removeAll { $0 == keysym }
+        } else {
+            stickyModifiers.append(keysym)
+        }
     }
 
     func close() {
@@ -375,7 +379,8 @@ final class SessionModel: Identifiable {
     }
 
     static func logicalSize(for points: CGSize) -> (width: Int, height: Int) {
-        var w = max(points.width, 640), h = max(points.height, 360)
+        var w = max(points.width, 640)
+        var h = max(points.height, 360)
         let fit = min(1920 / w, 1080 / h, 1)
         w *= fit
         h *= fit
@@ -546,7 +551,10 @@ final class SessionModel: Identifiable {
                 pointer = clamp(CGPoint(x: pointer.x * size.width / old.width, y: pointer.y * size.height / old.height))
             }
         case .cursor(let image):
-            showCursor(RemoteCursor(width: image.width, height: image.height, pixels: image.bgra, hotspot: CGPoint(x: image.hotspotX, y: image.hotspotY)))
+            showCursor(
+                RemoteCursor(
+                    width: image.width, height: image.height, pixels: image.bgra,
+                    hotspot: CGPoint(x: image.hotspotX, y: image.hotspotY)))
         case .clipboard(let text):
             remoteClipboard = text
             if Preferences.bool(Preferences.syncClipboard) { UIPasteboard.general.string = text }
@@ -567,7 +575,8 @@ final class SessionModel: Identifiable {
     }
 
     private func send(_ action: @escaping @Sendable (Backend) async -> Void) {
-        let queued = roostSignposter.beginInterval("Input", id: roostSignposter.makeSignpostID(), "depth \(self.inputQueue.count)")
+        let queued = roostSignposter.beginInterval(
+            "Input", id: roostSignposter.makeSignpostID(), "depth \(self.inputQueue.count)")
         inputQueue.append { backend in
             await action(backend)
             roostSignposter.endInterval("Input", queued)
@@ -595,7 +604,9 @@ final class SessionModel: Identifiable {
         for frame in batch.frames {
             if frame.tile == 0 { frameCount += 1 }
             frame.pixelBuffer.withUnsafeBuffer { pixelBuffer in
-                pictureInPicture.tile(pixelBuffer, row: frame.tile * frame.height, canvasWidth: batch.canvasWidth, canvasHeight: batch.canvasHeight)
+                pictureInPicture.tile(
+                    pixelBuffer, row: frame.tile * frame.height, canvasWidth: batch.canvasWidth,
+                    canvasHeight: batch.canvasHeight)
             }
         }
         if !hasFrame { hasFrame = true }
@@ -604,7 +615,8 @@ final class SessionModel: Identifiable {
     private func showCursor(_ shape: RemoteCursor?) {
         display?.setCursor(shape ?? .dot)
         cursor = shape
-        framing.setCursor(shape.map { Viewport.CursorShape(size: CGSize(width: $0.width, height: $0.height), hotspot: $0.hotspot) })
+        framing.setCursor(
+            shape.map { Viewport.CursorShape(size: CGSize(width: $0.width, height: $0.height), hotspot: $0.hotspot) })
     }
 
     func clamp(_ point: CGPoint) -> CGPoint {
@@ -640,7 +652,8 @@ final class SessionModel: Identifiable {
     func scroll(dx: Int, dy: Int) {
         let speed = max(1, Preferences.int(Preferences.scrollSpeed))
         let sign = Preferences.bool(Preferences.naturalScrolling) ? 1 : -1
-        let dx = dx * speed * sign, dy = dy * speed * sign
+        let dx = dx * speed * sign
+        let dy = dy * speed * sign
         let p = pointer
         send { await $0.scroll(dx: dx, dy: dy, at: p) }
     }
@@ -658,7 +671,9 @@ final class SessionModel: Identifiable {
     }
 
     func matchDesktop(aspect: CGFloat) {
-        guard Preferences.bool(Preferences.matchMacShape), canResize, let original = originalSize, aspect > 0 else { return }
+        guard Preferences.bool(Preferences.matchMacShape), canResize, let original = originalSize, aspect > 0 else {
+            return
+        }
         let height = Int(original.height)
         var width = Int((CGFloat(height) * aspect).rounded())
         width -= width % 2
@@ -683,10 +698,15 @@ extension RemoteCursor {
     static let dot: RemoteCursor = {
         let size = 36
         var pixels = [UInt8](repeating: 0, count: size * size * 4)
-        let centre = Double(size) / 2, outer = centre - 0.5, edge = 4.5
+        let centre = Double(size) / 2
+        let outer = centre - 0.5
+        let edge = 4.5
         for y in 0..<size {
             for x in 0..<size {
-                let d = ((Double(x) + 0.5 - centre) * (Double(x) + 0.5 - centre) + (Double(y) + 0.5 - centre) * (Double(y) + 0.5 - centre)).squareRoot()
+                let d =
+                    ((Double(x) + 0.5 - centre) * (Double(x) + 0.5 - centre) + (Double(y) + 0.5 - centre)
+                        * (Double(y) + 0.5 - centre))
+                    .squareRoot()
                 let coverage = min(max(outer - d + 0.5, 0), 1)
                 guard coverage > 0 else { continue }
                 let ring = min(max(d - (outer - edge) + 0.5, 0), 1)

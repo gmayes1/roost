@@ -120,8 +120,10 @@ public enum HPClipboard {
         let uncompressed = Int(HPWire.u32(message, 8))
         let compressedLength = Int(HPWire.u32(message, 12))
         guard message.count >= headerLength + compressedLength else { throw HPClipboardError.truncated }
-        let inflated = uncompressed == 0 ? [] : try HPZlib.inflate(Array(message[headerLength..<headerLength + compressedLength]))
-        return HPClipboardMessage(promiseOnly: message[2] & 1 != 0, uncompressedSize: uncompressed, items: try decodeArchive(inflated))
+        let inflated =
+            uncompressed == 0 ? [] : try HPZlib.inflate(Array(message[headerLength..<headerLength + compressedLength]))
+        return HPClipboardMessage(
+            promiseOnly: message[2] & 1 != 0, uncompressedSize: uncompressed, items: try decodeArchive(inflated))
     }
 
     public static func choose(from items: [HPClipboardItem]) -> HPClipboardContent? {
@@ -129,15 +131,19 @@ public enum HPClipboard {
         if let item = items.first(where: { $0.uti == utf8Text }) {
             return .text(normalise(String(decoding: item.data, as: UTF8.self)))
         }
-        for item in items where item.uti.hasPrefix("public.") && item.uti.contains("text") && item.uti != "public.utf8-plain-text" {
+        for item in items
+        where item.uti.hasPrefix("public.") && item.uti.contains("text") && item.uti != "public.utf8-plain-text" {
             if item.uti.contains("utf16") {
-                if let text = decodeUTF16(item.data, bigEndianDefault: item.uti.contains("external")) { return .text(normalise(text)) }
+                if let text = decodeUTF16(item.data, bigEndianDefault: item.uti.contains("external")) {
+                    return .text(normalise(text))
+                }
             } else if let text = String(bytes: item.data, encoding: .utf8) {
                 return .text(normalise(text))
             }
         }
         if let item = items.first(where: { $0.uti == "com.apple.traditional-mac-plain-text" }),
-           let text = String(bytes: item.data, encoding: .macOSRoman) {
+            let text = String(bytes: item.data, encoding: .macOSRoman)
+        {
             return .text(normalise(text))
         }
         if let item = items.first(where: { $0.uti == png }) { return .png(item.data) }
@@ -164,9 +170,11 @@ public enum HPClipboard {
 
     public static func pngFromTIFF(_ tiff: [UInt8]) -> [UInt8]? {
         guard let source = CGImageSourceCreateWithData(Data(tiff) as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else { return nil }
         let output = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)
+        else { return nil }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else { return nil }
         return Array(output as Data)

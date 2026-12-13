@@ -8,7 +8,8 @@ public enum HPRecordError: Error, Sendable, Equatable {
 }
 
 public enum HPRekey {
-    public static func unwrap(payload36: [UInt8], wrapKey: [UInt8]) throws -> (contentKey: [UInt8], contentIV: [UInt8]) {
+    public static func unwrap(payload36: [UInt8], wrapKey: [UInt8]) throws -> (contentKey: [UInt8], contentIV: [UInt8])
+    {
         guard payload36.count == 36, wrapKey.count == 16 else { throw HPRecordError.invalidRekeyPayload }
         let key = HPCrypto.aes128ECBDecrypt(key: wrapKey, blocks: Array(payload36[4..<20]))
         let iv = HPCrypto.aes128ECBDecrypt(key: wrapKey, blocks: Array(payload36[20..<36]))

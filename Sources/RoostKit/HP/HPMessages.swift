@@ -44,7 +44,9 @@ public enum HPMessages {
         return bytes
     }
 
-    public static let viewerInfoFollowUp: [UInt8] = [0x12, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01]
+    public static let viewerInfoFollowUp: [UInt8] = [
+        0x12, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+    ]
 
     public static func viewerInfoWithFollowUp() -> [UInt8] {
         viewerInfo() + viewerInfoFollowUp
@@ -92,7 +94,9 @@ public enum HPMessages {
         [0x0b, metadataOnly ? 1 : 0, 0, 0, 0, 0, 0, 0]
     }
 
-    private static let modeTemplates: [(Int, Int)] = [(1920, 1080), (1440, 900), (1920, 1080), (1440, 810), (1312, 848)]
+    private static let modeTemplates: [(Int, Int)] = [
+        (1920, 1080), (1440, 900), (1920, 1080), (1440, 810), (1312, 848),
+    ]
 
     public static func displayModes(logicalWidth: Int, logicalHeight: Int, scale: Double) -> [HPDisplayMode] {
         let horizontal = Double(logicalWidth) / 1920
@@ -109,7 +113,9 @@ public enum HPMessages {
         }
     }
 
-    public static func setDisplayConfiguration(logicalWidth: Int, logicalHeight: Int, scale: Double, name: String, hdr: Bool = false) -> [UInt8] {
+    public static func setDisplayConfiguration(
+        logicalWidth: Int, logicalHeight: Int, scale: Double, name: String, hdr: Bool = false
+    ) -> [UInt8] {
         let modes = displayModes(logicalWidth: logicalWidth, logicalHeight: logicalHeight, scale: scale)
         let descriptorSize = 0x9c + 28 * modes.count
         var bytes: [UInt8] = [0x1d, 0x00]

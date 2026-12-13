@@ -1,7 +1,8 @@
 import SwiftData
 import SwiftUI
+
 #if DEBUG
-import VisualizeTouches
+    import VisualizeTouches
 #endif
 
 struct HostListView: View {
@@ -99,9 +100,9 @@ struct HostListView: View {
             }
             .fullScreenCover(item: $session) { model in
                 SessionView(model: model)
-#if DEBUG
-                    .visualizeTouches()
-#endif
+                    #if DEBUG
+                        .visualizeTouches()
+                    #endif
             }
         }
     }
@@ -205,7 +206,8 @@ struct HostDraft: Identifiable {
     }
 
     var isValid: Bool {
-        !address.trimmingCharacters(in: .whitespaces).isEmpty && !username.isEmpty && !password.isEmpty && (1...65535).contains(port)
+        !address.trimmingCharacters(in: .whitespaces).isEmpty && !username.isEmpty && !password.isEmpty
+            && (1...65535).contains(port)
     }
 }
 

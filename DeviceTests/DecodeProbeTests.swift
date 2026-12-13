@@ -33,8 +33,12 @@ import VideoToolbox
         }
         let format = try #require(try await track.load(.formatDescriptions).first)
 
-        let spec: [CFString: Any] = [kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder: requireHardware]
-        let attributes: [CFString: Any] = [kCVPixelBufferPixelFormatTypeKey: pixelFormat, kCVPixelBufferMetalCompatibilityKey: true]
+        let spec: [CFString: Any] = [
+            kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder: requireHardware
+        ]
+        let attributes: [CFString: Any] = [
+            kCVPixelBufferPixelFormatTypeKey: pixelFormat, kCVPixelBufferMetalCompatibilityKey: true,
+        ]
         var session: VTDecompressionSession?
         let created = VTDecompressionSessionCreate(
             allocator: nil, formatDescription: format, decoderSpecification: spec as CFDictionary,
@@ -46,7 +50,8 @@ import VideoToolbox
         let start = Date()
         for ready in samples {
             _ = ready.withUnsafeSampleBuffer { sample in
-                VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample, flags: [], infoFlagsOut: nil) { status, _, image, _, _ in
+                VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample, flags: [], infoFlagsOut: nil) {
+                    status, _, image, _, _ in
                     box.lock.withLock {
                         if status == noErr, let image {
                             box.decoded += 1
@@ -80,11 +85,14 @@ import VideoToolbox
 
     @Test func `HEVC 4:4:4 decodes in hardware`() async throws {
         print("PROBE hw-support HEVC:", VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC))
-        let hw = try await decode("hevc444", requireHardware: true, pixelFormat: kCVPixelFormatType_444YpCbCr8BiPlanarFullRange)
+        let hw = try await decode(
+            "hevc444", requireHardware: true, pixelFormat: kCVPixelFormatType_444YpCbCr8BiPlanarFullRange)
         print("PROBE hevc444 hardware:", hw)
-        let any = try await decode("hevc444", requireHardware: false, pixelFormat: kCVPixelFormatType_444YpCbCr8BiPlanarFullRange)
+        let any = try await decode(
+            "hevc444", requireHardware: false, pixelFormat: kCVPixelFormatType_444YpCbCr8BiPlanarFullRange)
         print("PROBE hevc444 any-decoder:", any)
-        let base = try await decode("hevc420", requireHardware: true, pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+        let base = try await decode(
+            "hevc420", requireHardware: true, pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
         print("PROBE hevc420 hardware:", base)
         #expect(any.decoded == 30)
     }

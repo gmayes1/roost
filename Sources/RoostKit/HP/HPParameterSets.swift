@@ -20,7 +20,7 @@ public struct HPBitReader: Sendable {
 
     public mutating func readBits(_ count: Int) -> Int? {
         var value = 0
-        for _ in 0 ..< count {
+        for _ in 0..<count {
             guard let b = readBit() else { return nil }
             value = value << 1 | b
         }
@@ -69,7 +69,7 @@ public struct HPParameterSets: Sendable, Equatable {
     }
 
     public static func isIRAP(nalType: Int) -> Bool {
-        (16 ... 21).contains(nalType)
+        (16...21).contains(nalType)
     }
 
     public static func ppsID(of nal: [UInt8]) -> Int? {
@@ -93,14 +93,16 @@ public struct HPParameterSets: Sendable, Equatable {
         var r = HPBitReader(rbsp)
         guard let id = r.readUE(), let spsID = r.readUE() else { return nil }
         guard r.readBits(1) != nil, r.readBits(1) != nil, r.readBits(3) != nil,
-              r.readBits(1) != nil, r.readBits(1) != nil,
-              r.readUE() != nil, r.readUE() != nil, r.readSE() != nil,
-              r.readBits(1) != nil, r.readBits(1) != nil,
-              let cuQpDelta = r.readBits(1) else { return nil }
+            r.readBits(1) != nil, r.readBits(1) != nil,
+            r.readUE() != nil, r.readUE() != nil, r.readSE() != nil,
+            r.readBits(1) != nil, r.readBits(1) != nil,
+            let cuQpDelta = r.readBits(1)
+        else { return nil }
         if cuQpDelta == 1, r.readUE() == nil { return nil }
         guard r.readSE() != nil, r.readSE() != nil,
-              r.readBits(1) != nil, r.readBits(1) != nil, r.readBits(1) != nil, r.readBits(1) != nil,
-              let tiles = r.readBits(1), let sync = r.readBits(1) else { return nil }
+            r.readBits(1) != nil, r.readBits(1) != nil, r.readBits(1) != nil, r.readBits(1) != nil,
+            let tiles = r.readBits(1), let sync = r.readBits(1)
+        else { return nil }
         return HPPPSInfo(id: id, spsID: spsID, tilesEnabled: tiles == 1, entropyCodingSyncEnabled: sync == 1)
     }
 

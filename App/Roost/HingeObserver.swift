@@ -9,18 +9,19 @@ struct HingeObserver: UIViewRepresentable {
         let view = UIView()
         view.isUserInteractionEnabled = false
         let report = report
-        view.addInteraction(UIHingeInteraction { _, update in
-            guard let hinge = update.hinge else {
-                report(.unknown)
-                return
-            }
-            switch hinge.status {
-            case .closed: report(.closed)
-            case .partiallyOpen: report(.partiallyOpen)
-            case .fullyOpen: report(.fullyOpen)
-            default: report(.unknown)
-            }
-        })
+        view.addInteraction(
+            UIHingeInteraction { _, update in
+                guard let hinge = update.hinge else {
+                    report(.unknown)
+                    return
+                }
+                switch hinge.status {
+                case .closed: report(.closed)
+                case .partiallyOpen: report(.partiallyOpen)
+                case .fullyOpen: report(.fullyOpen)
+                default: report(.unknown)
+                }
+            })
         return view
     }
 

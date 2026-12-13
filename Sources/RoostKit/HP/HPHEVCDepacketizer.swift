@@ -69,11 +69,11 @@ public struct HPHEVCDepacketizer: Sendable {
                 let size = Int(p[i]) << 8 | Int(p[i + 1])
                 i += 2
                 if size == 0 || i + size > p.count { break }
-                out.append(HPNALUnit(bytes: Array(p[i ..< i + size]), donl: donl))
+                out.append(HPNALUnit(bytes: Array(p[i..<i + size]), donl: donl))
                 i += size
             }
             return out
-        case 0 ... 47:
+        case 0...47:
             fragments[packet.ssrc] = nil
             let donl = UInt16(p[2]) << 8 | UInt16(p[3])
             return [HPNALUnit(bytes: [p[0], p[1]] + p[4...], donl: donl)]
@@ -123,6 +123,8 @@ public struct HPHEVCDepacketizer: Sendable {
 
 extension HPVideoPacket {
     public init(_ packet: HPRTPPacket, arrival: Double) {
-        self.init(ssrc: packet.ssrc, sequence: packet.sequence, timestamp: packet.timestamp, marker: packet.marker, payload: packet.payload, arrival: arrival)
+        self.init(
+            ssrc: packet.ssrc, sequence: packet.sequence, timestamp: packet.timestamp, marker: packet.marker,
+            payload: packet.payload, arrival: arrival)
     }
 }

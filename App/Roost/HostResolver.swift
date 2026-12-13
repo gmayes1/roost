@@ -25,7 +25,7 @@ nonisolated enum HostResolver {
         if address.lowercased().hasSuffix(".ts.net") { return true }
         guard let ip = IPv4Address(address) else { return false }
         let bytes = [UInt8](ip.rawValue)
-        return bytes[0] == 100 && (64 ... 127).contains(bytes[1])
+        return bytes[0] == 100 && (64...127).contains(bytes[1])
     }
 
     private static func normalized(_ name: String) -> String {
@@ -39,7 +39,9 @@ nonisolated enum HostResolver {
             group.addTask {
                 let browser = NetworkBrowser(for: .bonjour("_rfb._tcp"))
                 let endpoint = try? await browser.run { endpoints -> NetworkBrowser<Bonjour>.RunResult<NWEndpoint> in
-                    guard let match = endpoints.first(where: { wanted.contains(normalized($0.name)) }) else { return .continue }
+                    guard let match = endpoints.first(where: { wanted.contains(normalized($0.name)) }) else {
+                        return .continue
+                    }
                     return .finish(match.nwEndpoint)
                 }
                 guard let endpoint else { return nil }
@@ -84,7 +86,9 @@ nonisolated enum HostResolver {
         var name = [UInt8](repeating: 0, count: Int(NI_MAXHOST))
         let status = name.withUnsafeMutableBufferPointer { buffer in
             buffer.withMemoryRebound(to: CChar.self) {
-                getnameinfo(first.pointee.ai_addr, first.pointee.ai_addrlen, $0.baseAddress, socklen_t($0.count), nil, 0, NI_NUMERICHOST)
+                getnameinfo(
+                    first.pointee.ai_addr, first.pointee.ai_addrlen, $0.baseAddress, socklen_t($0.count), nil, 0,
+                    NI_NUMERICHOST)
             }
         }
         guard status == 0 else { return nil }

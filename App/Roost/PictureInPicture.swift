@@ -1,13 +1,15 @@
-import Accelerate
 import AVFoundation
 import AVKit
+import Accelerate
 import CoreMedia
 import RoostKit
 import UIKit
 import VideoToolbox
 
 @MainActor
-final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureInPictureControllerDelegate {
+final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate,
+    AVPictureInPictureControllerDelegate
+{
     let layer: AVSampleBufferDisplayLayer
     private let synchronizer = AVSampleBufferRenderSynchronizer()
     private let receiver: AVSampleBufferVideoRenderer.Receiver
@@ -43,7 +45,8 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
         guard controller == nil, AVPictureInPictureController.isPictureInPictureSupported() else { return }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
-        let controller = AVPictureInPictureController(contentSource: .init(sampleBufferDisplayLayer: layer, playbackDelegate: self))
+        let controller = AVPictureInPictureController(
+            contentSource: .init(sampleBufferDisplayLayer: layer, playbackDelegate: self))
         controller.canStartPictureInPictureAutomaticallyFromInline = Preferences.bool(Preferences.pipAutomatically)
         controller.requiresLinearPlayback = true
         controller.delegate = self
@@ -64,7 +67,8 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
         if size == sourceSize, let canvas { return canvas }
         sourceSize = size
         scale = min(1, Self.maxWidth / CGFloat(width))
-        let w = Int(CGFloat(width) * scale) & ~1, h = Int(CGFloat(height) * scale) & ~1
+        let w = Int(CGFloat(width) * scale) & ~1
+        let h = Int(CGFloat(height) * scale) & ~1
         let attributes: [CFString: Any] = [
             kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
             kCVPixelBufferWidthKey: w, kCVPixelBufferHeightKey: h,
@@ -73,24 +77,28 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
         var buffer: CVPixelBuffer?
         CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, attributes as CFDictionary, &buffer)
         canvas = buffer
-        pool = try? CVMutablePixelBuffer.Pool(pixelBufferAttributes: CVPixelBufferCreationAttributes(
-            pixelFormatType: CVPixelFormatType(rawValue: kCVPixelFormatType_32BGRA),
-            size: CVImageSize(width: w, height: h),
-            compatibility: [.ioSurfaceCoreAnimation]
-        ))
+        pool = try? CVMutablePixelBuffer.Pool(
+            pixelBufferAttributes: CVPixelBufferCreationAttributes(
+                pixelFormatType: CVPixelFormatType(rawValue: kCVPixelFormatType_32BGRA),
+                size: CVImageSize(width: w, height: h),
+                compatibility: [.ioSurfaceCoreAnimation]
+            ))
         return buffer
     }
 
     func apply(_ update: FrameUpdate) {
-        guard controller != nil, shouldCompose, let canvas = ensureCanvas(width: update.width, height: update.height) else { return }
+        guard controller != nil, shouldCompose, let canvas = ensureCanvas(width: update.width, height: update.height)
+        else { return }
         lastComposed = .now
         CVPixelBufferLockBaseAddress(canvas, [])
         defer { CVPixelBufferUnlockBaseAddress(canvas, []) }
         let base = CVPixelBufferGetBaseAddress(canvas)!
         let rowBytes = CVPixelBufferGetBytesPerRow(canvas)
-        let cw = CVPixelBufferGetWidth(canvas), ch = CVPixelBufferGetHeight(canvas)
+        let cw = CVPixelBufferGetWidth(canvas)
+        let ch = CVPixelBufferGetHeight(canvas)
         for rect in update.rects {
-            let x0 = Int(CGFloat(rect.x) * scale), y0 = Int(CGFloat(rect.y) * scale)
+            let x0 = Int(CGFloat(rect.x) * scale)
+            let y0 = Int(CGFloat(rect.y) * scale)
             let x1 = min(cw, Int(ceil(CGFloat(rect.x + rect.width) * scale)))
             let y1 = min(ch, Int(ceil(CGFloat(rect.y + rect.height) * scale)))
             guard x1 > x0, y1 > y0 else { continue }
@@ -114,15 +122,22 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
             composingFrame = controller != nil && shouldCompose
             if composingFrame { lastComposed = .now }
         }
-        guard composingFrame, let transfer, let canvas = ensureCanvas(width: canvasWidth, height: canvasHeight) else { return }
+        guard composingFrame, let transfer, let canvas = ensureCanvas(width: canvasWidth, height: canvasHeight) else {
+            return
+        }
         let tileHeight = CVPixelBufferGetHeight(pixelBuffer)
-        let cw = CVPixelBufferGetWidth(canvas), ch = CVPixelBufferGetHeight(canvas)
+        let cw = CVPixelBufferGetWidth(canvas)
+        let ch = CVPixelBufferGetHeight(canvas)
         let y0 = Int(CGFloat(row) * scale)
         let stripHeight = min(ch - y0, Int(ceil(CGFloat(tileHeight) * scale)))
         guard stripHeight > 0 else { return }
         var strip: CVPixelBuffer?
-        CVPixelBufferCreate(nil, cw, stripHeight, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary, &strip)
-        guard let strip, VTPixelTransferSessionTransferImage(transfer, from: pixelBuffer, to: strip) == noErr else { return }
+        CVPixelBufferCreate(
+            nil, cw, stripHeight, kCVPixelFormatType_32BGRA,
+            [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary, &strip)
+        guard let strip, VTPixelTransferSessionTransferImage(transfer, from: pixelBuffer, to: strip) == noErr else {
+            return
+        }
         CVPixelBufferLockBaseAddress(strip, .readOnly)
         CVPixelBufferLockBaseAddress(canvas, [])
         defer {
@@ -165,7 +180,8 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
                 width: vImagePixelCount(CVPixelBufferGetWidth(canvas)), rowBytes: CVPixelBufferGetBytesPerRow(canvas)
             )
             var dest = vImage_Buffer(
-                data: plane.bytes.baseAddress, height: source.height, width: source.width, rowBytes: plane.properties.bytesPerRow
+                data: plane.bytes.baseAddress, height: source.height, width: source.width,
+                rowBytes: plane.properties.bytesPerRow
             )
             _ = vImageCopyBuffer(&source, &dest, 4, vImage_Flags(kvImageNoFlags))
         }
@@ -187,15 +203,23 @@ final class PictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDe
 
     nonisolated func pictureInPictureController(_ controller: AVPictureInPictureController, setPlaying playing: Bool) {}
 
-    nonisolated func pictureInPictureControllerTimeRangeForPlayback(_ controller: AVPictureInPictureController) -> CMTimeRange {
+    nonisolated func pictureInPictureControllerTimeRangeForPlayback(_ controller: AVPictureInPictureController)
+        -> CMTimeRange
+    {
         CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity)
     }
 
-    nonisolated func pictureInPictureControllerIsPlaybackPaused(_ controller: AVPictureInPictureController) -> Bool { false }
+    nonisolated func pictureInPictureControllerIsPlaybackPaused(_ controller: AVPictureInPictureController) -> Bool {
+        false
+    }
 
-    nonisolated func pictureInPictureController(_ controller: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions) {}
+    nonisolated func pictureInPictureController(
+        _ controller: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions
+    ) {}
 
-    nonisolated func pictureInPictureController(_ controller: AVPictureInPictureController, skipByInterval skipInterval: CMTime) async {}
+    nonisolated func pictureInPictureController(
+        _ controller: AVPictureInPictureController, skipByInterval skipInterval: CMTime
+    ) async {}
 
     nonisolated func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
         MainActor.assumeIsolated {
