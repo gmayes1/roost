@@ -1,5 +1,6 @@
 import AVFoundation
 import Testing
+
 @testable import RoostKit
 
 @Suite struct HPAudioTests {
@@ -12,7 +13,8 @@ import Testing
             #expect(buffer.format.channelCount == 2)
             frames += Int(buffer.frameLength)
             for channel in 0..<2 {
-                let samples = UnsafeBufferPointer(start: buffer.floatChannelData![channel], count: Int(buffer.frameLength))
+                let samples = UnsafeBufferPointer(
+                    start: buffer.floatChannelData![channel], count: Int(buffer.frameLength))
                 peak = max(peak, samples.map(abs).max() ?? 0)
             }
         }

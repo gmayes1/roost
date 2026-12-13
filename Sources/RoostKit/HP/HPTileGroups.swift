@@ -14,7 +14,7 @@ public struct HPTileGroup: Sendable, Equatable {
         return d < UInt32(count) ? Int(d) : nil
     }
 
-    public var ssrcs: [UInt32] { (0 ..< count).map { base &+ UInt32($0) } }
+    public var ssrcs: [UInt32] { (0..<count).map { base &+ UInt32($0) } }
 }
 
 public struct HPTileGroupTracker: Sendable {
@@ -111,7 +111,7 @@ public struct HPTileGroupTracker: Sendable {
         for base in counts.keys.sorted() {
             var total = 0
             var ok = true
-            for i in 0 ..< tileCount {
+            for i in 0..<tileCount {
                 let s = base &+ UInt32(i)
                 let c = counts[s] ?? 0
                 if c < minimumPackets || currentSet.contains(s) || blacklist.contains(s) {

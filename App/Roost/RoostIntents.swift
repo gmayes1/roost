@@ -26,7 +26,8 @@ struct MacQuery: EntityQuery {
 
     @MainActor
     private func allMacs() throws -> [MacEntity] {
-        let hosts = try RoostApp.container.mainContext.fetch(FetchDescriptor<SavedHost>(sortBy: [SortDescriptor(\.name)]))
+        let hosts = try RoostApp.container.mainContext.fetch(
+            FetchDescriptor<SavedHost>(sortBy: [SortDescriptor(\.name)]))
         return hosts.map { MacEntity(id: $0.keychainAccount, name: $0.name) }
     }
 }

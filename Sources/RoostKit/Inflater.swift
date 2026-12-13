@@ -17,7 +17,8 @@ final class Inflater {
 
     func inflate(_ input: [UInt8]) throws -> [UInt8] {
         if !started {
-            guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else {
+            guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK
+            else {
                 throw Failure.initFailed
             }
             started = true

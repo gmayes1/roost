@@ -20,7 +20,9 @@ public enum HPCursorUpdate: Equatable, Sendable {
 }
 
 public enum HPCursorDecoder {
-    public static func decode(width: Int, height: Int, hotspotX: Int, hotspotY: Int, compressed: [UInt8]) throws -> HPCursorImage {
+    public static func decode(width: Int, height: Int, hotspotX: Int, hotspotY: Int, compressed: [UInt8]) throws
+        -> HPCursorImage
+    {
         guard width > 0, height > 0, width <= 4096, height <= 4096 else { throw HPCursorError.badSize }
         let pixelBytes = width * height * 4
         let planeBytes = width * height
@@ -33,9 +35,15 @@ public enum HPCursorDecoder {
         pixels.withUnsafeMutableBytes { pixelPointer in
             alpha.withUnsafeMutableBytes { alphaPointer in
                 output.withUnsafeMutableBytes { outputPointer in
-                    var source = vImage_Buffer(data: pixelPointer.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width * 4)
-                    var plane = vImage_Buffer(data: alphaPointer.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width)
-                    var destination = vImage_Buffer(data: outputPointer.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width * 4)
+                    var source = vImage_Buffer(
+                        data: pixelPointer.baseAddress, height: vImagePixelCount(height),
+                        width: vImagePixelCount(width), rowBytes: width * 4)
+                    var plane = vImage_Buffer(
+                        data: alphaPointer.baseAddress, height: vImagePixelCount(height),
+                        width: vImagePixelCount(width), rowBytes: width)
+                    var destination = vImage_Buffer(
+                        data: outputPointer.baseAddress, height: vImagePixelCount(height),
+                        width: vImagePixelCount(width), rowBytes: width * 4)
                     vImageOverwriteChannels_ARGB8888(&plane, &source, &source, 0x1, vImage_Flags(kvImageNoFlags))
                     vImagePremultiplyData_RGBA8888(&source, &destination, vImage_Flags(kvImageNoFlags))
                 }

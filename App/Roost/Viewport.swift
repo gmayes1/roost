@@ -14,7 +14,8 @@ nonisolated struct DisplayLayout: Sendable {
 
     var fitScale: CGFloat {
         guard remote.width > 0, remote.height > 0 else { return 1 }
-        let x = container.width / remote.width, y = container.height / remote.height
+        let x = container.width / remote.width
+        let y = container.height / remote.height
         return fill ? max(x, y) : min(x, y)
     }
 
@@ -22,7 +23,8 @@ nonisolated struct DisplayLayout: Sendable {
 
     var minimumZoom: CGFloat {
         guard fill, remote.width > 0, remote.height > 0 else { return 1 }
-        let x = container.width / remote.width, y = container.height / remote.height
+        let x = container.width / remote.width
+        let y = container.height / remote.height
         return min(x, y) / max(x, y)
     }
 
@@ -53,12 +55,16 @@ nonisolated struct DisplayLayout: Sendable {
     }
 
     var panLimit: CGSize {
-        CGSize(width: max(0, (displaySize.width - container.width) / 2), height: max(0, (displaySize.height - container.height) / 2))
+        CGSize(
+            width: max(0, (displaySize.width - container.width) / 2),
+            height: max(0, (displaySize.height - container.height) / 2))
     }
 
     func clampedOffset(_ proposed: CGSize) -> CGSize {
         let limit = panLimit
-        return CGSize(width: min(max(-limit.width, proposed.width), limit.width), height: min(max(-limit.height, proposed.height), limit.height))
+        return CGSize(
+            width: min(max(-limit.width, proposed.width), limit.width),
+            height: min(max(-limit.height, proposed.height), limit.height))
     }
 
     func clampedZoom(_ proposed: CGFloat) -> CGFloat {
@@ -113,14 +119,18 @@ nonisolated final class Viewport: Sendable {
         var cursor: CursorShape?
 
         func layout(_ pose: Pose, remote override: CGSize? = nil) -> DisplayLayout {
-            DisplayLayout(container: container, remote: override ?? remote, zoom: pose.zoom, offset: pose.offset, fill: fill)
+            DisplayLayout(
+                container: container, remote: override ?? remote, zoom: pose.zoom, offset: pose.offset, fill: fill)
         }
 
         func pose(at time: CFTimeInterval) -> (Pose, Bool) {
             guard let settle else { return (pose, false) }
             let elapsed = max(0, time - settle.start)
             if elapsed >= settle.spring.settlingDuration { return (pose, false) }
-            return (settle.spring.value(fromValue: settle.from, toValue: settle.to, initialVelocity: settle.velocity, time: elapsed), true)
+            return (
+                settle.spring.value(
+                    fromValue: settle.from, toValue: settle.to, initialVelocity: settle.velocity, time: elapsed), true
+            )
         }
 
         func resting(_ pose: Pose) -> Pose {
@@ -172,7 +182,9 @@ nonisolated final class Viewport: Sendable {
             let cursor: CGRect
             if let shape = state.cursor {
                 let scale = max(layout.scale, 0.5)
-                cursor = CGRect(x: tip.x - shape.hotspot.x * scale, y: tip.y - shape.hotspot.y * scale, width: shape.size.width * scale, height: shape.size.height * scale)
+                cursor = CGRect(
+                    x: tip.x - shape.hotspot.x * scale, y: tip.y - shape.hotspot.y * scale,
+                    width: shape.size.width * scale, height: shape.size.height * scale)
             } else {
                 cursor = CGRect(x: tip.x - 6, y: tip.y - 6, width: 12, height: 12)
             }
@@ -221,8 +233,10 @@ nonisolated final class Viewport: Sendable {
             if state.grab == nil { state.grab = (state.pose, state.layout(state.pose)) }
             guard let grab = state.grab else { return }
             let limit = grab.layout.panLimit
-            state.pose.x = Self.rubberBand(grab.pose.x + translation.width, limit: limit.width, dimension: state.container.width)
-            state.pose.y = Self.rubberBand(grab.pose.y + translation.height, limit: limit.height, dimension: state.container.height)
+            state.pose.x = Self.rubberBand(
+                grab.pose.x + translation.width, limit: limit.width, dimension: state.container.width)
+            state.pose.y = Self.rubberBand(
+                grab.pose.y + translation.height, limit: limit.height, dimension: state.container.height)
         }
     }
 
@@ -231,7 +245,8 @@ nonisolated final class Viewport: Sendable {
             if state.grab == nil { state.grab = (state.pose, state.layout(state.pose)) }
             guard let grab = state.grab else { return }
             let proposed = grab.pose.logZoom + log(max(magnification, 0.01))
-            let low = log(grab.layout.minimumZoom), high = log(DisplayLayout.maximumZoom)
+            let low = log(grab.layout.minimumZoom)
+            let high = log(DisplayLayout.maximumZoom)
             let logZoom: CGFloat
             if proposed > high {
                 logZoom = high + Self.rubberBand(proposed - high, limit: 0, dimension: 0.6)
@@ -243,7 +258,8 @@ nonisolated final class Viewport: Sendable {
             let pinned = grab.layout.remotePoint(for: anchor)
             let zoomed = grab.layout.with(zoom: exp(logZoom))
             let drift = zoomed.viewPoint(for: pinned)
-            state.pose = Pose(logZoom: logZoom, x: grab.pose.x + anchor.x - drift.x, y: grab.pose.y + anchor.y - drift.y)
+            state.pose = Pose(
+                logZoom: logZoom, x: grab.pose.x + anchor.x - drift.x, y: grab.pose.y + anchor.y - drift.y)
         }
     }
 
@@ -253,11 +269,12 @@ nonisolated final class Viewport: Sendable {
             let pose = state.pose
             let rate: CGFloat = 0.998
             let projection = rate / (1 - rate) / 1000
-            let target = state.resting(Pose(
-                logZoom: pose.logZoom,
-                x: pose.x + velocity.width * projection,
-                y: pose.y + velocity.height * projection
-            ))
+            let target = state.resting(
+                Pose(
+                    logZoom: pose.logZoom,
+                    x: pose.x + velocity.width * projection,
+                    y: pose.y + velocity.height * projection
+                ))
             let speed = Pose(logZoom: zoomVelocity, x: velocity.width, y: velocity.height)
             guard target != pose || speed != .identity else { return }
             state.settle = Settle(from: pose, to: target, velocity: speed, start: Self.now, spring: Self.release)
@@ -280,7 +297,10 @@ nonisolated final class Viewport: Sendable {
             let (pose, moving) = state.pose(at: Self.now)
             guard !moving, state.grab == nil else { return }
             let layout = state.layout(pose)
-            guard layout.displaySize.width > layout.container.width + 1 || layout.displaySize.height > layout.container.height + 1 else { return }
+            guard
+                layout.displaySize.width > layout.container.width + 1
+                    || layout.displaySize.height > layout.container.height + 1
+            else { return }
             let point = layout.viewPoint(for: state.pointer)
             let margin = min(layout.container.width, layout.container.height) * 0.2
             var shift = CGSize.zero
@@ -289,7 +309,9 @@ nonisolated final class Viewport: Sendable {
             if point.y < margin { shift.height = margin - point.y }
             if point.y > layout.container.height - margin { shift.height = layout.container.height - margin - point.y }
             guard shift != .zero else { return }
-            state.pose = Pose(zoom: pose.zoom, offset: layout.clampedOffset(CGSize(width: pose.x + shift.width, height: pose.y + shift.height)))
+            state.pose = Pose(
+                zoom: pose.zoom,
+                offset: layout.clampedOffset(CGSize(width: pose.x + shift.width, height: pose.y + shift.height)))
         }
     }
 
@@ -299,7 +321,8 @@ nonisolated final class Viewport: Sendable {
             state.grab = nil
             let target = state.resting(.identity)
             if animated, pose != target {
-                state.settle = Settle(from: pose, to: target, velocity: .identity, start: Self.now, spring: Self.programmatic)
+                state.settle = Settle(
+                    from: pose, to: target, velocity: .identity, start: Self.now, spring: Self.programmatic)
             } else {
                 state.settle = nil
             }

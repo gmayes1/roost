@@ -105,7 +105,7 @@ public struct HPAccessUnitAssembler: Sendable {
         guard length == pending.packets.count else { return nil }
         var packets: [HPVideoPacket] = []
         var s = first
-        for _ in 0 ..< length {
+        for _ in 0..<length {
             packets.append(pending.packets[s]!)
             s = s &+ 1
         }
@@ -135,9 +135,10 @@ public struct HPAccessUnitAssembler: Sendable {
                     }
                 }
                 if let first = nals.first {
-                    ready.append(HPAccessUnit(
-                        tile: tile, ssrc: ssrc, timestamp: ts, donl: first.donl, nals: nals,
-                        firstSequence: run.first, lastSequence: run.last))
+                    ready.append(
+                        HPAccessUnit(
+                            tile: tile, ssrc: ssrc, timestamp: ts, donl: first.donl, nals: nals,
+                            firstSequence: run.first, lastSequence: run.last))
                 }
                 progressed = true
                 break
@@ -217,7 +218,7 @@ public struct HPKeyframePolicy: Sendable {
         guard now - lastPicture >= stallThreshold, !isQuiet(at: now) else { return [] }
         if let lastStallRequest, now - lastStallRequest < stallRepeat { return [] }
         lastStallRequest = now
-        return request(tiles: Array(0 ..< tileCount), reason: .stall, at: now)
+        return request(tiles: Array(0..<tileCount), reason: .stall, at: now)
     }
 
     public func shouldResetDecoder(now: Double, lastPicture: Double) -> Bool {

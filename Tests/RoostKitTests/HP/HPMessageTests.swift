@@ -1,6 +1,7 @@
 import CommonCrypto
 import Foundation
 import Testing
+
 @testable import RoostKit
 
 private func bytes(hex: String) -> [UInt8] {
@@ -79,12 +80,18 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
         let data = (0..<size).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 8) }
         let compressed = try HPZlib.compress(data)
         #expect(compressed[0] == 0x78 && compressed[1] == 0x9c)
-        #expect(Array(compressed.suffix(4)) == { var t: [UInt8] = []; HPWire.append32(&t, HPZlib.adler32(data)); return t }())
+        #expect(
+            Array(compressed.suffix(4))
+                == {
+                    var t: [UInt8] = []
+                    HPWire.append32(&t, HPZlib.adler32(data))
+                    return t
+                }())
         #expect(try HPZlib.inflate(compressed) == data)
     }
 
     @Test func `Adler known value`() {
-        #expect(HPZlib.adler32(Array("Wikipedia".utf8)) == 0x11E60398)
+        #expect(HPZlib.adler32(Array("Wikipedia".utf8)) == 0x11E6_0398)
     }
 
     @Test func `Incremental inflate`() throws {
@@ -93,13 +100,17 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
         let inflater = HPInflater()
         var output: [UInt8] = []
         for start in stride(from: 0, to: compressed.count, by: 97) {
-            output.append(contentsOf: try inflater.inflate(Array(compressed[start..<min(start + 97, compressed.count)])))
+            output.append(
+                contentsOf: try inflater.inflate(Array(compressed[start..<min(start + 97, compressed.count)])))
         }
         #expect(output == data)
     }
 
     @Test func `Sync flushed stream without end marker`() throws {
-        let message = bytes(hex: "1f000000000000000000003600000036789c62606060646060102b284dcac94cd62b2d49b3d02dc849ccccd32d49ad286140009e8cc32b7372f2b9caf38b725200000000ffff")
+        let message = bytes(
+            hex:
+                "1f000000000000000000003600000036789c62606060646060102b284dcac94cd62b2d49b3d02dc849ccccd32d49ad286140009e8cc32b7372f2b9caf38b725200000000ffff"
+        )
         let body = Array(message[16...])
         #expect(Array(body.suffix(4)) == [0, 0, 0xff, 0xff])
         let inflated = try HPZlib.inflate(body)
@@ -115,13 +126,19 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
 
 @Suite struct HPPreludeVectorTests {
     @Test func `Viewer info`() {
-        #expect(hex(HPMessages.viewerInfo()) == "2100003e0001000000020000000600000001000000000000000f0000000300000000b0000c0390000000000040000000000000000000000000000000000000000000")
+        #expect(
+            hex(HPMessages.viewerInfo())
+                == "2100003e0001000000020000000600000001000000000000000f0000000300000000b0000c0390000000000040000000000000000000000000000000000000000000"
+        )
         #expect(hex(HPMessages.viewerInfoFollowUp) == "120000010001000100000001")
         #expect(HPMessages.viewerInfoWithFollowUp().count == 78)
     }
 
     @Test func `Set encodings`() {
-        #expect(hex(HPMessages.setEncodings()) == "0200000d000003f2000003f3000003ea0000000600000010000004500000044cffffff210000044d00000451000004530000045500000456")
+        #expect(
+            hex(HPMessages.setEncodings())
+                == "0200000d000003f2000003f3000003ea0000000600000010000004500000044cffffff210000044d00000451000004530000045500000456"
+        )
         #expect(HPMessages.setEncodings().count == 56)
     }
 
@@ -140,16 +157,22 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
 
 @Suite struct HPDisplayConfigurationTests {
     @Test func `1600 by 900 at scale 2`() {
-        let message = HPMessages.setDisplayConfiguration(logicalWidth: 1600, logicalHeight: 900, scale: 2, name: "pippin Virtual Display")
+        let message = HPMessages.setDisplayConfiguration(
+            logicalWidth: 1600, logicalHeight: 900, scale: 2, name: "pippin Virtual Display")
         #expect(message.count == 308)
-        #expect(hex(message) == "1d0001300001000100000000012870697070696e205669727475616c20446973706c61790000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000443b8ba2f434fd17400000f00000008700000000000000007000500000c80000007080000064000000384404e0000000000000000000000000960000005dc000004b0000002ee404e0000000000000000000000000c80000007080000064000000384404e000000000000000000000000096000000546000004b0000002a3404e000000000000000000000000088a0000058600000445000002c3404e00000000000000000000")
+        #expect(
+            hex(message)
+                == "1d0001300001000100000000012870697070696e205669727475616c20446973706c61790000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000443b8ba2f434fd17400000f00000008700000000000000007000500000c80000007080000064000000384404e0000000000000000000000000960000005dc000004b0000002ee404e0000000000000000000000000c80000007080000064000000384404e000000000000000000000000096000000546000004b0000002a3404e000000000000000000000000088a0000058600000445000002c3404e00000000000000000000"
+        )
     }
 
     @Test func `Modes of worked example`() {
         let modes = HPMessages.displayModes(logicalWidth: 1600, logicalHeight: 900, scale: 2)
-        #expect(modes.map { [$0.pixelWidth, $0.pixelHeight, $0.logicalWidth, $0.logicalHeight] } == [
-            [3200, 1800, 1600, 900], [2400, 1500, 1200, 750], [3200, 1800, 1600, 900], [2400, 1350, 1200, 675], [2186, 1414, 1093, 707],
-        ])
+        #expect(
+            modes.map { [$0.pixelWidth, $0.pixelHeight, $0.logicalWidth, $0.logicalHeight] } == [
+                [3200, 1800, 1600, 900], [2400, 1500, 1200, 750], [3200, 1800, 1600, 900], [2400, 1350, 1200, 675],
+                [2186, 1414, 1093, 707],
+            ])
     }
 
     @Test func `Full HD first mode`() {
@@ -163,7 +186,8 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
     }
 
     @Test func `HDR flag sets mode flags`() {
-        let message = HPMessages.setDisplayConfiguration(logicalWidth: 1600, logicalHeight: 900, scale: 1, name: "x", hdr: true)
+        let message = HPMessages.setDisplayConfiguration(
+            logicalWidth: 1600, logicalHeight: 900, scale: 1, name: "x", hdr: true)
         #expect(HPWire.u32(message, 12 + 0x9c + 24) == 1)
     }
 }
@@ -184,7 +208,10 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
     @Test func `Video description matches vector`() {
         let description = HPOffer.videoDescription(ssrc: 5, longTermReference: true)
         #expect(description.count == 239)
-        #expect(hex(description) == "080510011a7f087b120a0801100118c387032000120a0801100218c387032000120a0801100118c387032000120a0801100218c3870320001a49464c533b4d533a2d313b4c463a2d313b4c54523b43414241433b504f533a303b454f443a313b4854533a323b52523a333b41523a31362f392c352f383b58523a31362f392c352f383b20011a5e0864120a0801100118c387032000120a0801100218c3870320001a40464c533b4c463a2d313b504f533a353b454f443a313b4854533a323b52523a333b504f53453a343b41523a31362f392c352f383b58523a31362f392c352f383b200e30043801403f48016001")
+        #expect(
+            hex(description)
+                == "080510011a7f087b120a0801100118c387032000120a0801100218c387032000120a0801100118c387032000120a0801100218c3870320001a49464c533b4d533a2d313b4c463a2d313b4c54523b43414241433b504f533a303b454f443a313b4854533a323b52523a333b41523a31362f392c352f383b58523a31362f392c352f383b20011a5e0864120a0801100118c387032000120a0801100218c3870320001a40464c533b4c463a2d313b504f533a353b454f443a313b4854533a323b52523a333b504f53453a343b41523a31362f392c352f383b58523a31362f392c352f383b200e30043801403f48016001"
+        )
     }
 
     @Test func `Video description without LTR`() throws {
@@ -203,7 +230,10 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
     }
 
     @Test func `Tier list matches vector`() {
-        #expect(hex(HPOffer.audioTierList()) == "4a0a08001080b489131880604a0b080010809bee02188080084a0908ea1f1000188080014a0508101084204a0b080010c0d1e123188080204a0b08001080dac409188080064a05080410e4324a0b080010808ece1c188080104a05080110ab024a0b08001080c2d72f18808040")
+        #expect(
+            hex(HPOffer.audioTierList())
+                == "4a0a08001080b489131880604a0b080010809bee02188080084a0908ea1f1000188080014a0508101084204a0b080010c0d1e123188080204a0b08001080dac409188080064a05080410e4324a0b080010808ece1c188080104a05080110ab024a0b08001080c2d72f18808040"
+        )
     }
 
     @Test func flags() {
@@ -249,15 +279,21 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
         let object = try PropertyListSerialization.propertyList(from: Data(data), options: [], format: &format)
         #expect(format.rawValue == PropertyListSerialization.PropertyListFormat.binary.rawValue)
         let dictionary = try #require(object as? [String: Any])
-        #expect(Set(dictionary.keys) == ["avcMediaStreamOptionRemoteEndpointInfo", "avcMediaStreamNegotiatorMode", "avcMediaStreamNegotiatorMediaBlob", "avcMediaStreamOptionCallID"])
+        #expect(
+            Set(dictionary.keys) == [
+                "avcMediaStreamOptionRemoteEndpointInfo", "avcMediaStreamNegotiatorMode",
+                "avcMediaStreamNegotiatorMediaBlob", "avcMediaStreamOptionCallID",
+            ])
         #expect(dictionary["avcMediaStreamNegotiatorMode"] as? Int == mode)
         #expect(dictionary["avcMediaStreamOptionCallID"] as? String == callID)
-        let info = try HPProtobufReader.fields(Array(try #require(dictionary["avcMediaStreamOptionRemoteEndpointInfo"] as? Data)))
+        let info = try HPProtobufReader.fields(
+            Array(try #require(dictionary["avcMediaStreamOptionRemoteEndpointInfo"] as? Data)))
         #expect(info.firstVarint(1) == 0 && info.firstVarint(2) == 1)
         #expect(info.firstBytes(4) == Array("1.0.0".utf8))
         let blob = try HPZlib.inflate(Array(try #require(dictionary["avcMediaStreamNegotiatorMediaBlob"] as? Data)))
         let fields = try HPProtobufReader.fields(blob)
-        #expect(fields.map(\.number) == [1, 2, mode == 7 ? 5 : 3, 6, 8] + Array(repeating: 9, count: 10) + [13, 14, 16, 18])
+        #expect(
+            fields.map(\.number) == [1, 2, mode == 7 ? 5 : 3, 6, 8] + Array(repeating: 9, count: 10) + [13, 14, 16, 18])
         #expect(fields.firstVarint(13) == 1_700_000_000_000_000_000)
         #expect(fields.firstVarint(14) == 2)
         #expect(fields.firstVarint(18) == 1)
@@ -285,7 +321,9 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
     @Test func `Answer parse`() throws {
         let protobuf = bytes(hex: "08012a0c080520801428a00b30043800")
         let plist = try answerPlist(blob: protobuf)
-        let junkBefore: [UInt8] = Array("xx bplist junk bplist00 garbage".utf8) + [0x00, 0x62, 0x70] + (0..<40).map { UInt8(truncatingIfNeeded: $0 &* 7) }
+        let junkBefore: [UInt8] =
+            Array("xx bplist junk bplist00 garbage".utf8) + [0x00, 0x62, 0x70]
+            + (0..<40).map { UInt8(truncatingIfNeeded: $0 &* 7) }
         let junkAfter: [UInt8] = (0..<57).map { UInt8(truncatingIfNeeded: $0 &* 13 &+ 5) }
         var payload = junkBefore + plist + junkAfter
         let answer = try #require(HPOffer.parseAnswer(payload))
@@ -332,7 +370,8 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
 
     @Test func `Pointer button bits`() {
         let identity: HPBlockEncrypt = { $0 }
-        let message = HPMessages.pointerEvent(buttons: [.right, .middle, .scrollDown], x: 0, y: 0xffff, encrypt: identity)
+        let message = HPMessages.pointerEvent(
+            buttons: [.right, .middle, .scrollDown], x: 0, y: 0xffff, encrypt: identity)
         #expect(message[0] == 0x10 && message[1] == 0)
         #expect(message[12] == 0xff)
         #expect(message[13] == 2 | 4 | 16)
@@ -350,7 +389,8 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
     }
 
     @Test func `Session select alt`() {
-        let message = HPMessages.sessionSelectAlt(username: "bob", password: "hunter2", encrypt: ecbEncrypt(key: wrapKey))
+        let message = HPMessages.sessionSelectAlt(
+            username: "bob", password: "hunter2", encrypt: ecbEncrypt(key: wrapKey))
         #expect(HPWire.u16(message, 0) == 200)
         #expect(message.count == 202)
         let body = Array(message[2...])
@@ -399,16 +439,25 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
         #expect(HPWire.u32(message, 8) == 54)
         #expect(Int(HPWire.u32(message, 12)) == message.count - 16)
         let inflated = try HPZlib.inflate(Array(message[16...]))
-        let reference = bytes(hex: "1f000000000000000000003600000036789c62606060646060102b284dcac94cd62b2d49b3d02dc849ccccd32d49ad286140009e8cc32b7372f2b9caf38b725200000000ffff")
+        let reference = bytes(
+            hex:
+                "1f000000000000000000003600000036789c62606060646060102b284dcac94cd62b2d49b3d02dc849ccccd32d49ad286140009e8cc32b7372f2b9caf38b725200000000ffff"
+        )
         let expected = try HPZlib.inflate(Array(reference[16...]))
         #expect(inflated.count == 54)
         #expect(inflated == expected)
-        let archive = "00000001" + "00000016" + hex(Array("public.utf8-plain-text".utf8)) + "00000000" + "00000000" + "0000000c" + "68c3a96c6c6f0a776f726c64"
+        let archive =
+            "00000001" + "00000016" + hex(Array("public.utf8-plain-text".utf8)) + "00000000" + "00000000" + "0000000c"
+            + "68c3a96c6c6f0a776f726c64"
         #expect(hex(inflated) == archive)
     }
 
     @Test func `Decode given message`() throws {
-        let parsed = try HPClipboard.parse(bytes(hex: "1f000000000000000000003600000036789c62606060646060102b284dcac94cd62b2d49b3d02dc849ccccd32d49ad286140009e8cc32b7372f2b9caf38b725200000000ffff"))
+        let parsed = try HPClipboard.parse(
+            bytes(
+                hex:
+                    "1f000000000000000000003600000036789c62606060646060102b284dcac94cd62b2d49b3d02dc849ccccd32d49ad286140009e8cc32b7372f2b9caf38b725200000000ffff"
+            ))
         #expect(!parsed.promiseOnly)
         #expect(parsed.uncompressedSize == 54)
         #expect(parsed.items == [HPClipboardItem(uti: "public.utf8-plain-text", data: Array("héllo\nworld".utf8))])
@@ -433,10 +482,16 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
     @Test func `Archive with aliases round trips`() throws {
         let item = HPClipboardItem(
             uti: "public.utf8-plain-text",
-            aliases: [HPClipboardAlias(name: "com.apple.ostype", value: Array("utf8".utf8)), HPClipboardAlias(name: "public.mime-type", value: Array("text/plain;charset=utf-8".utf8))],
+            aliases: [
+                HPClipboardAlias(name: "com.apple.ostype", value: Array("utf8".utf8)),
+                HPClipboardAlias(name: "public.mime-type", value: Array("text/plain;charset=utf-8".utf8)),
+            ],
             data: Array("hi".utf8)
         )
-        #expect(try HPClipboard.decodeArchive(HPClipboard.encodeArchive([item, HPClipboardItem(uti: "public.png", data: [1])])).first == item)
+        #expect(
+            try HPClipboard.decodeArchive(
+                HPClipboard.encodeArchive([item, HPClipboardItem(uti: "public.png", data: [1])])
+            ).first == item)
         #expect(throws: HPClipboardError.truncated) { try HPClipboard.decodeArchive([0, 0, 0, 1, 0, 0]) }
     }
 
@@ -452,8 +507,10 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
     }
 
     @Test func `Flavor preference`() {
-        let utf16le = HPClipboardItem(uti: "public.utf16-plain-text", data: Array("héy".utf16.flatMap { [UInt8($0 & 0xff), UInt8($0 >> 8)] }))
-        let utf16be = HPClipboardItem(uti: "public.utf16-external-plain-text", data: [0xfe, 0xff, 0x00, 0x41, 0x00, 0x42])
+        let utf16le = HPClipboardItem(
+            uti: "public.utf16-plain-text", data: Array("héy".utf16.flatMap { [UInt8($0 & 0xff), UInt8($0 >> 8)] }))
+        let utf16be = HPClipboardItem(
+            uti: "public.utf16-external-plain-text", data: [0xfe, 0xff, 0x00, 0x41, 0x00, 0x42])
         let mac = HPClipboardItem(uti: "com.apple.traditional-mac-plain-text", data: [0x68, 0x8e])
         let png = HPClipboardItem(uti: "public.png", data: [9])
         let utf8 = HPClipboardItem(uti: "public.utf8-plain-text", data: Array("top".utf8))
@@ -477,7 +534,9 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
     @Test func `Reassembly across split records`() throws {
         let (message, png) = try incompressibleMessage()
         #expect(message.count > 2800)
-        let pieces = stride(from: 0, to: message.count, by: 700).map { Array(message[$0..<min($0 + 700, message.count)]) }
+        let pieces = stride(from: 0, to: message.count, by: 700).map {
+            Array(message[$0..<min($0 + 700, message.count)])
+        }
         #expect(pieces.count >= 4)
         var stream = HPHostStream()
         for piece in pieces.dropLast() {
@@ -515,7 +574,12 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
 }
 
 @Suite struct HPFramebufferWalkTests {
-    private var vector: [UInt8] { bytes(hex: "000000030000000000000000000003f30002aabb000000000000000000000451004c0000050002d00a0005a000000000000000000001000000000000000000000000000000000000000000000000000000000000000005a00a0000000000000000000000000000000000000000000004000500100010000004500000000900000000") }
+    private var vector: [UInt8] {
+        bytes(
+            hex:
+                "000000030000000000000000000003f30002aabb000000000000000000000451004c0000050002d00a0005a000000000000000000001000000000000000000000000000000000000000000000000000000000000000005a00a0000000000000000000000000000000000000000000004000500100010000004500000000900000000"
+        )
+    }
 
     @Test func `Walks the PP acceptance vector`() throws {
         let (update, consumed) = try #require(try HPFramebufferUpdate.parse(vector))
@@ -530,7 +594,8 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
         #expect(layout.displays[0].pixel.right == 2560)
         #expect(layout.displays[0].pixel.top == 0 && layout.displays[0].pixel.left == 0)
         let cursor = try #require(update.rectangles[2].cursor)
-        #expect(cursor == HPCursorRectangle(hotspotX: 4, hotspotY: 5, width: 16, height: 16, cacheId: 9, compressed: []))
+        #expect(
+            cursor == HPCursorRectangle(hotspotX: 4, hotspotY: 5, width: 16, height: 16, cacheId: 9, compressed: []))
     }
 
     @Test func `Every prefix is incomplete`() throws {
@@ -558,7 +623,11 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
         message += [7, 8, 9]
         let (update, consumed) = try #require(try HPFramebufferUpdate.parse(message))
         #expect(consumed == message.count)
-        #expect(update.rectangles[0] == .rekey(HPRekeyRectangle(generation: 1, wrappedKey: (0..<16).map { UInt8($0) }, wrappedIV: (16..<32).map { UInt8($0) })))
+        #expect(
+            update.rectangles[0]
+                == .rekey(
+                    HPRekeyRectangle(
+                        generation: 1, wrappedKey: (0..<16).map { UInt8($0) }, wrappedIV: (16..<32).map { UInt8($0) })))
         #expect(update.rectangles[1] == .answer([7, 8, 9]))
     }
 
@@ -572,10 +641,12 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
             message += [UInt8](repeating: 0xcc, count: length)
         }
         let (update, _) = try #require(try HPFramebufferUpdate.parse(message))
-        #expect(update.rectangles == [
-            .skipped(encoding: 1011, length: 1), .skipped(encoding: 1002, length: 2), .skipped(encoding: 1107, length: 3),
-            .skipped(encoding: 1109, length: 4), .skipped(encoding: 1110, length: 5),
-        ])
+        #expect(
+            update.rectangles == [
+                .skipped(encoding: 1011, length: 1), .skipped(encoding: 1002, length: 2),
+                .skipped(encoding: 1107, length: 3),
+                .skipped(encoding: 1109, length: 4), .skipped(encoding: 1110, length: 5),
+            ])
     }
 
     @Test func `Unknown encoding throws`() {
@@ -630,7 +701,9 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
             255, 255, 255, 0x99, 80, 160, 240, 0x99,
         ]
         let alpha: [UInt8] = [255, 128, 0, 64]
-        let image = try HPCursorDecoder.decode(width: 2, height: 2, hotspotX: 1, hotspotY: 0, compressed: try store(width: 2, height: 2, pixels: pixels, alpha: alpha))
+        let image = try HPCursorDecoder.decode(
+            width: 2, height: 2, hotspotX: 1, hotspotY: 0,
+            compressed: try store(width: 2, height: 2, pixels: pixels, alpha: alpha))
         #expect(image.width == 2 && image.height == 2 && image.hotspotX == 1 && image.hotspotY == 0)
         #expect(Array(image.bgra[0..<4]) == [10, 20, 30, 255])
         #expect(Array(image.bgra[8..<12]) == [0, 0, 0, 0])
@@ -648,14 +721,19 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
 
     @Test func `Short data throws`() throws {
         let compressed = try HPZlib.compress([UInt8](repeating: 1, count: 10))
-        #expect(throws: HPCursorError.shortData) { try HPCursorDecoder.decode(width: 2, height: 2, hotspotX: 0, hotspotY: 0, compressed: compressed) }
-        #expect(throws: HPCursorError.badSize) { try HPCursorDecoder.decode(width: 0, height: 2, hotspotX: 0, hotspotY: 0, compressed: compressed) }
+        #expect(throws: HPCursorError.shortData) {
+            try HPCursorDecoder.decode(width: 2, height: 2, hotspotX: 0, hotspotY: 0, compressed: compressed)
+        }
+        #expect(throws: HPCursorError.badSize) {
+            try HPCursorDecoder.decode(width: 0, height: 2, hotspotX: 0, hotspotY: 0, compressed: compressed)
+        }
     }
 
     @Test func `Cache store select and miss`() throws {
         var cache = HPCursorCache()
         let compressed = try store(width: 1, height: 1, pixels: [1, 2, 3, 0], alpha: [255])
-        let storeRect = HPCursorRectangle(hotspotX: 0, hotspotY: 0, width: 1, height: 1, cacheId: 1000, compressed: compressed)
+        let storeRect = HPCursorRectangle(
+            hotspotX: 0, hotspotY: 0, width: 1, height: 1, cacheId: 1000, compressed: compressed)
         let stored = try #require(try cache.apply(storeRect).shape)
         #expect(stored.bgra == [1, 2, 3, 255])
         let select = HPCursorRectangle(hotspotX: 4, hotspotY: 5, width: 16, height: 16, cacheId: 1000, compressed: [])
@@ -671,7 +749,8 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
         }
         for id in 0..<64 { cache.store(image(UInt8(id)), for: UInt32(id)) }
         #expect(cache.count == 64)
-        _ = try? cache.apply(HPCursorRectangle(hotspotX: 0, hotspotY: 0, width: 0, height: 0, cacheId: 0, compressed: []))
+        _ = try? cache.apply(
+            HPCursorRectangle(hotspotX: 0, hotspotY: 0, width: 0, height: 0, cacheId: 0, compressed: []))
         for id in 64..<70 { cache.store(image(UInt8(id)), for: UInt32(id)) }
         #expect(cache.count == 64)
         #expect(cache.image(for: 0) != nil)
@@ -681,37 +760,37 @@ private func ecbDecrypt(key: [UInt8], _ block: [UInt8]) -> [UInt8] {
     }
 }
 
-private extension HPHostMessage {
-    var clipboard: HPClipboardMessage? {
+extension HPHostMessage {
+    fileprivate var clipboard: HPClipboardMessage? {
         if case .clipboard(let message) = self { return message }
         return nil
     }
 
-    var miscStatus: HPMiscStatus? {
+    fileprivate var miscStatus: HPMiscStatus? {
         if case .miscStatus(let status) = self { return status }
         return nil
     }
 
-    var framebufferUpdate: HPFramebufferUpdate? {
+    fileprivate var framebufferUpdate: HPFramebufferUpdate? {
         if case .framebufferUpdate(let update) = self { return update }
         return nil
     }
 }
 
-private extension HPCursorUpdate {
-    var shape: HPCursorImage? {
+extension HPCursorUpdate {
+    fileprivate var shape: HPCursorImage? {
         if case .shape(let image) = self { return image }
         return nil
     }
 }
 
-private extension HPRectangle {
-    var layout: HPDisplayLayout? {
+extension HPRectangle {
+    fileprivate var layout: HPDisplayLayout? {
         if case .layout(let layout) = self { return layout }
         return nil
     }
 
-    var cursor: HPCursorRectangle? {
+    fileprivate var cursor: HPCursorRectangle? {
         if case .cursor(let cursor) = self { return cursor }
         return nil
     }

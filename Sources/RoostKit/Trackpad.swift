@@ -86,7 +86,8 @@ public struct Trackpad: Sendable {
                         twoFinger = .pinch
                     } else if parallelTravel >= pinchThreshold {
                         twoFinger = .scroll
-                        scrollRemainder = CGSize(width: undecidedMotion.width - mean.width, height: undecidedMotion.height - mean.height)
+                        scrollRemainder = CGSize(
+                            width: undecidedMotion.width - mean.width, height: undecidedMotion.height - mean.height)
                     }
                 }
             }
@@ -95,8 +96,10 @@ public struct Trackpad: Sendable {
                     actions.append(.zoom(scale: spread.now / spread.before))
                 }
             } else if maxFingers >= 2, live.count >= 2, twoFinger == .scroll {
-                let total = CGSize(width: mean.width + scrollRemainder.width, height: mean.height + scrollRemainder.height)
-                let ticksX = Int(total.width / scrollStep), ticksY = Int(total.height / scrollStep)
+                let total = CGSize(
+                    width: mean.width + scrollRemainder.width, height: mean.height + scrollRemainder.height)
+                let ticksX = Int(total.width / scrollStep)
+                let ticksY = Int(total.height / scrollStep)
                 scrollRemainder = CGSize(
                     width: total.width - CGFloat(ticksX) * scrollStep,
                     height: total.height - CGFloat(ticksY) * scrollStep
@@ -131,7 +134,8 @@ public struct Trackpad: Sendable {
     private func spreadRatio(_ touches: [Touch]) -> (before: CGFloat, now: CGFloat)? {
         let pair = touches.filter { !$0.ended }.prefix(2)
         guard pair.count == 2 else { return nil }
-        let a = pair[pair.startIndex], b = pair[pair.startIndex + 1]
+        let a = pair[pair.startIndex]
+        let b = pair[pair.startIndex + 1]
         guard let pa = last[a.id], let pb = last[b.id] else { return nil }
         return (hypot(pa.x - pb.x, pa.y - pb.y), hypot(a.location.x - b.location.x, a.location.y - b.location.y))
     }

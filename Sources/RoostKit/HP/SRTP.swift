@@ -42,7 +42,9 @@ public struct HPSRTPSessionKeys: Sendable, Equatable {
     fileprivate func iv(ssrc: UInt32, indexOffset: Int, index: UInt64, indexBytes: Int) -> [UInt8] {
         var iv = salt + [0, 0]
         for i in 0..<4 { iv[4 + i] ^= UInt8(truncatingIfNeeded: ssrc >> UInt32(24 - 8 * i)) }
-        for i in 0..<indexBytes { iv[indexOffset + i] ^= UInt8(truncatingIfNeeded: index >> UInt64(8 * (indexBytes - 1 - i))) }
+        for i in 0..<indexBytes {
+            iv[indexOffset + i] ^= UInt8(truncatingIfNeeded: index >> UInt64(8 * (indexBytes - 1 - i)))
+        }
         return iv
     }
 }
@@ -159,7 +161,9 @@ private func hpRTPHeaderLength(_ packet: [UInt8]) -> Int? {
     return length <= packet.count ? length : nil
 }
 
-private func hpSRTPCrypt(keys: HPSRTPSessionKeys, ssrc: UInt32, index: UInt64, payload: UnsafeRawBufferPointer) -> [UInt8] {
+private func hpSRTPCrypt(keys: HPSRTPSessionKeys, ssrc: UInt32, index: UInt64, payload: UnsafeRawBufferPointer)
+    -> [UInt8]
+{
     keys.cipher.ctr(iv: keys.iv(ssrc: ssrc, indexOffset: 8, index: index, indexBytes: 6), data: payload)
 }
 
@@ -221,7 +225,9 @@ public struct HPSRTPReceiver: Sendable {
     }
 
     public mutating func unprotect(_ packet: [UInt8]) -> HPRTPPacket? {
-        guard let headerLength = hpRTPHeaderLength(packet), packet.count >= headerLength + hpTagLength else { return nil }
+        guard let headerLength = hpRTPHeaderLength(packet), packet.count >= headerLength + hpTagLength else {
+            return nil
+        }
         let sequence = UInt16(packet[2]) << 8 | UInt16(packet[3])
         let timestamp = packet[4...7].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
         let ssrc = packet[8...11].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
@@ -280,7 +286,9 @@ public struct HPSRTCPSender: Sendable {
         precondition(rtcp.count >= 8, "RTCP packet shorter than its header")
         let ssrc = rtcp[4...7].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
         let iv = keys.iv(ssrc: ssrc, indexOffset: 10, index: UInt64(index), indexBytes: 4)
-        let encrypted = rtcp.withUnsafeBytes { keys.cipher.ctr(iv: iv, data: UnsafeRawBufferPointer(rebasing: $0[8...])) }
+        let encrypted = rtcp.withUnsafeBytes {
+            keys.cipher.ctr(iv: iv, data: UnsafeRawBufferPointer(rebasing: $0[8...]))
+        }
         let signed = Array(rtcp[..<8]) + encrypted + hpBigEndian(0x8000_0000 | index)
         index = (index + 1) & 0x7fff_ffff
         return signed + signed.withUnsafeBytes { keys.cipher.tag($0) }
@@ -369,7 +377,9 @@ public enum HPRTCP {
         return out
     }
 
-    public static func emptySenderReport(senderSSRC: UInt32, ntpSeconds: UInt32, ntpFraction: UInt32, rtpTimestamp: UInt32) -> [UInt8] {
+    public static func emptySenderReport(
+        senderSSRC: UInt32, ntpSeconds: UInt32, ntpFraction: UInt32, rtpTimestamp: UInt32
+    ) -> [UInt8] {
         [0x80, 0xc8, 0x00, 0x06] + hpBigEndian(senderSSRC) + hpBigEndian(ntpSeconds) + hpBigEndian(ntpFraction)
             + hpBigEndian(rtpTimestamp) + [UInt8](repeating: 0, count: 8)
     }
@@ -395,7 +405,8 @@ public enum HPRTCP {
                 guard start + 24 <= end else { break }
                 func word(_ at: Int) -> UInt32 { packet[at..<(at + 4)].reduce(0) { $0 << 8 | UInt32($1) } }
                 guard word(start) == ssrc else { continue }
-                let lsr = word(start + 16), dlsr = word(start + 20)
+                let lsr = word(start + 16)
+                let dlsr = word(start + 20)
                 guard lsr != 0 else { continue }
                 let units = now &- lsr &- dlsr
                 let seconds = Double(units) / 65536
@@ -417,7 +428,9 @@ public enum HPRTCP {
     }
 
     public static func fullIntraRequest(senderSSRC: UInt32, targetSSRC: UInt32, sequence: UInt8) -> [UInt8] {
-        [0x84, 0xce, 0x00, 0x04] + hpBigEndian(senderSSRC) + [0, 0, 0, 0] + hpBigEndian(targetSSRC) + [sequence, 0, 0, 0]
+        [0x84, 0xce, 0x00, 0x04] + hpBigEndian(senderSSRC) + [0, 0, 0, 0] + hpBigEndian(targetSSRC) + [
+            sequence, 0, 0, 0,
+        ]
     }
 
     public static func pictureLossIndication(senderSSRC: UInt32, targetSSRC: UInt32) -> [UInt8] {
@@ -446,7 +459,8 @@ public enum HPRTCP {
     }
 
     public static func nackCompound(senderSSRC: UInt32, mediaSSRC: UInt32, lost: [UInt16]) -> [UInt8] {
-        emptyReceiverReport(senderSSRC: senderSSRC) + genericNACK(senderSSRC: senderSSRC, mediaSSRC: mediaSSRC, lost: lost)
+        emptyReceiverReport(senderSSRC: senderSSRC)
+            + genericNACK(senderSSRC: senderSSRC, mediaSSRC: mediaSSRC, lost: lost)
     }
 
     public static func ltrAck(senderSSRC: UInt32, donl: UInt32) -> [UInt8] {

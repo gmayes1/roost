@@ -24,7 +24,8 @@ final class HardwareInput {
                     self?.keyboardLive = false
                 }
             },
-            center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) {
+                [weak self] _ in
                 MainActor.assumeIsolated { self?.releaseHeldKeys() }
             },
             center.addObserver(forName: .GCMouseDidConnect, object: nil, queue: .main) { [weak self] _ in
@@ -106,7 +107,9 @@ final class HardwareInput {
         map[.keypadSlash] = "/"
         map[.keypadPeriod] = "."
         map[.keypadEqualSign] = "="
-        let keypadDigits: [GCKeyCode] = [.keypad0, .keypad1, .keypad2, .keypad3, .keypad4, .keypad5, .keypad6, .keypad7, .keypad8, .keypad9]
+        let keypadDigits: [GCKeyCode] = [
+            .keypad0, .keypad1, .keypad2, .keypad3, .keypad4, .keypad5, .keypad6, .keypad7, .keypad8, .keypad9,
+        ]
         for (digit, code) in keypadDigits.enumerated() { map[code] = Character(String(digit)) }
         return map
     }()

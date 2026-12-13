@@ -20,7 +20,9 @@ public final class HPAudioDecoder {
             mChannelsPerFrame: 2, mBitsPerChannel: 0, mReserved: 0
         )
         guard let input = AVAudioFormat(streamDescription: &description),
-              let output = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 2, interleaved: false) else {
+            let output = AVAudioFormat(
+                commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 2, interleaved: false)
+        else {
             throw Failure.format
         }
         input.magicCookie = Data(Self.magicCookie)
@@ -33,12 +35,15 @@ public final class HPAudioDecoder {
 
     public func decode(_ packet: [UInt8]) -> AVAudioPCMBuffer? {
         guard !packet.isEmpty,
-              let output = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: 480) else { return nil }
-        let compressed = AVAudioCompressedBuffer(format: inputFormat, packetCapacity: 1, maximumPacketSize: max(packet.count, 1))
+            let output = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: 480)
+        else { return nil }
+        let compressed = AVAudioCompressedBuffer(
+            format: inputFormat, packetCapacity: 1, maximumPacketSize: max(packet.count, 1))
         packet.withUnsafeBytes { compressed.data.copyMemory(from: $0.baseAddress!, byteCount: packet.count) }
         compressed.byteLength = UInt32(packet.count)
         compressed.packetCount = 1
-        compressed.packetDescriptions?.pointee = AudioStreamPacketDescription(mStartOffset: 0, mVariableFramesInPacket: 0, mDataByteSize: UInt32(packet.count))
+        compressed.packetDescriptions?.pointee = AudioStreamPacketDescription(
+            mStartOffset: 0, mVariableFramesInPacket: 0, mDataByteSize: UInt32(packet.count))
         var supplied = false
         var error: NSError?
         let status = converter.convert(to: output, error: &error) { _, outStatus in

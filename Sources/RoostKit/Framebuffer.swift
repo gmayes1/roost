@@ -19,8 +19,10 @@ final class Framebuffer {
     }
 
     func clamp(x: Int, y: Int, w: Int, h: Int) -> (Int, Int, Int, Int)? {
-        let x0 = max(0, x), y0 = max(0, y)
-        let x1 = min(width, x + w), y1 = min(height, y + h)
+        let x0 = max(0, x)
+        let y0 = max(0, y)
+        let x1 = min(width, x + w)
+        let y1 = min(height, y + h)
         guard x1 > x0, y1 > y0 else { return nil }
         return (x0, y0, x1 - x0, y1 - y0)
     }
@@ -59,7 +61,8 @@ final class Framebuffer {
 
     func copyRect(fromX: Int, fromY: Int, x: Int, y: Int, w: Int, h: Int) {
         guard fromX >= 0, fromY >= 0, fromX + w <= width, fromY + h <= height,
-              x >= 0, y >= 0, x + w <= width, y + h <= height else { return }
+            x >= 0, y >= 0, x + w <= width, y + h <= height
+        else { return }
         let overlaps = abs(fromX - x) < w && abs(fromY - y) < h
         guard !overlaps else {
             let rows = Array(0..<h)
@@ -74,8 +77,12 @@ final class Framebuffer {
             return
         }
         pixels.withUnsafeMutableBytes { raw in
-            var source = vImage_Buffer(data: raw.baseAddress! + (fromY * width + fromX) * 4, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: width * 4)
-            var dest = vImage_Buffer(data: raw.baseAddress! + (y * width + x) * 4, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: width * 4)
+            var source = vImage_Buffer(
+                data: raw.baseAddress! + (fromY * width + fromX) * 4, height: vImagePixelCount(h),
+                width: vImagePixelCount(w), rowBytes: width * 4)
+            var dest = vImage_Buffer(
+                data: raw.baseAddress! + (y * width + x) * 4, height: vImagePixelCount(h), width: vImagePixelCount(w),
+                rowBytes: width * 4)
             _ = vImageCopyBuffer(&source, &dest, 4, vImage_Flags(kvImageNoFlags))
         }
     }
@@ -83,7 +90,8 @@ final class Framebuffer {
     func region(x: Int, y: Int, w: Int, h: Int) -> [UInt8] {
         var out = [UInt8](repeating: 0, count: w * h * 4)
         out.withUnsafeMutableBytes { dst in
-            var dest = vImage_Buffer(data: dst.baseAddress!, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4)
+            var dest = vImage_Buffer(
+                data: dst.baseAddress!, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4)
             withBuffer(x: x, y: y, w: w, h: h) { source in
                 _ = vImageCopyBuffer(&source, &dest, 4, vImage_Flags(kvImageNoFlags))
             }
@@ -110,7 +118,9 @@ enum ZRLE {
         }
     }
 
-    private static func decodeTile(_ r: inout ByteCursor, _ fb: Framebuffer, _ x: Int, _ y: Int, _ w: Int, _ h: Int) throws {
+    private static func decodeTile(_ r: inout ByteCursor, _ fb: Framebuffer, _ x: Int, _ y: Int, _ w: Int, _ h: Int)
+        throws
+    {
         let sub = try r.byte()
         var tile = [UInt8](repeating: 255, count: w * h * 4)
 
@@ -125,8 +135,12 @@ enum ZRLE {
             let packed = try r.bytes(w * h * 3)
             packed.withUnsafeBytes { src in
                 tile.withUnsafeMutableBytes { dst in
-                    var source = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: src.baseAddress!), height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 3)
-                    var dest = vImage_Buffer(data: dst.baseAddress!, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4)
+                    var source = vImage_Buffer(
+                        data: UnsafeMutableRawPointer(mutating: src.baseAddress!), height: vImagePixelCount(h),
+                        width: vImagePixelCount(w), rowBytes: w * 3)
+                    var dest = vImage_Buffer(
+                        data: dst.baseAddress!, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4
+                    )
                     _ = vImageConvert_RGB888toRGBA8888(&source, nil, 255, &dest, false, vImage_Flags(kvImageNoFlags))
                 }
             }
@@ -156,7 +170,10 @@ enum ZRLE {
             while i < w * h {
                 let p = try r.cpixel()
                 let run = try r.runLength()
-                for _ in 0..<run where i < w * h { put(i, p); i += 1 }
+                for _ in 0..<run where i < w * h {
+                    put(i, p)
+                    i += 1
+                }
             }
         case 130...255:
             let palette = try (0..<Int(sub - 128)).map { _ in try r.cpixel() }
@@ -166,7 +183,10 @@ enum ZRLE {
                 let index = Int(value & 0x7F)
                 guard index < palette.count else { throw Failure.truncated }
                 let run = value & 0x80 != 0 ? try r.runLength() : 1
-                for _ in 0..<run where i < w * h { put(i, palette[index]); i += 1 }
+                for _ in 0..<run where i < w * h {
+                    put(i, palette[index])
+                    i += 1
+                }
             }
         default:
             throw Failure.badSubencoding(sub)

@@ -106,7 +106,8 @@ public enum HPOffer {
     }
 
     public static func videoDescription(ssrc: UInt32, longTermReference: Bool) -> [UInt8] {
-        let bankAParameters = longTermReference
+        let bankAParameters =
+            longTermReference
             ? "FLS;MS:-1;LF:-1;LTR;CABAC;POS:0;EOD:1;HTS:2;RR:3;AR:16/9,5/8;XR:16/9,5/8;"
             : "FLS;MS:-1;LF:-1;CABAC;POS:0;EOD:1;HTS:2;RR:3;AR:16/9,5/8;XR:16/9,5/8;"
         let bankBParameters = "FLS;LF:-1;POS:5;EOD:1;HTS:2;RR:3;POSE:4;AR:16/9,5/8;XR:16/9,5/8;"
@@ -162,7 +163,9 @@ public enum HPOffer {
         return writer.bytes
     }
 
-    public static func mediaBlob(description: [UInt8], isVideo: Bool, clientString: String, timestampNanoseconds: UInt64) -> [UInt8] {
+    public static func mediaBlob(
+        description: [UInt8], isVideo: Bool, clientString: String, timestampNanoseconds: UInt64
+    ) -> [UInt8] {
         var writer = HPProtobufWriter()
         writer.appendVarint(field: 1, 1)
         writer.appendVarint(field: 2, 1)
@@ -189,22 +192,30 @@ public enum HPOffer {
 
     public static func plists(_ configuration: HPOfferConfiguration) throws -> (audio: [UInt8], video: [UInt8]) {
         let timestamp = configuration.timestampNanoseconds ?? UInt64(Date().timeIntervalSince1970 * 1_000_000_000)
-        let info = endpointInfo(model: configuration.endpointModel, version: configuration.endpointVersion, build: configuration.endpointBuild)
+        let info = endpointInfo(
+            model: configuration.endpointModel, version: configuration.endpointVersion,
+            build: configuration.endpointBuild)
         let videoBlob = mediaBlob(
-            description: videoDescription(ssrc: configuration.videoSSRC, longTermReference: configuration.longTermReference),
+            description: videoDescription(
+                ssrc: configuration.videoSSRC, longTermReference: configuration.longTermReference),
             isVideo: true, clientString: configuration.clientString, timestampNanoseconds: timestamp
         )
         let audioBlob = mediaBlob(
             description: audioDescription(ssrc: configuration.audioSSRC, receiveAudio: configuration.receiveAudio),
             isVideo: false, clientString: configuration.clientString, timestampNanoseconds: timestamp
         )
-        let video = try offerPlist(mode: 7, blob: videoBlob, endpointInfo: info, callID: configuration.videoCallID ?? UUID().uuidString)
-        let audio = try offerPlist(mode: 8, blob: audioBlob, endpointInfo: info, callID: configuration.audioCallID ?? UUID().uuidString)
+        let video = try offerPlist(
+            mode: 7, blob: videoBlob, endpointInfo: info, callID: configuration.videoCallID ?? UUID().uuidString)
+        let audio = try offerPlist(
+            mode: 8, blob: audioBlob, endpointInfo: info, callID: configuration.audioCallID ?? UUID().uuidString)
         return (audio, video)
     }
 
     public static func build(_ configuration: HPOfferConfiguration) throws -> [UInt8] {
-        for key in [configuration.audioViewerKey, configuration.audioHostKey, configuration.videoViewerKey, configuration.videoHostKey] {
+        for key in [
+            configuration.audioViewerKey, configuration.audioHostKey, configuration.videoViewerKey,
+            configuration.videoHostKey,
+        ] {
             guard key.count == 46 else { throw HPOfferError.badKeyLength }
         }
         let uuid = configuration.uuid ?? withUnsafeBytes(of: UUID().uuid) { Array($0) }
@@ -239,9 +250,10 @@ public enum HPOffer {
             for length in candidateLengths(payload, start: start) {
                 let data = Data(payload[start..<start + length])
                 guard let object = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
-                      let dictionary = object as? [String: Any],
-                      let blob = dictionary[blobKey] as? Data,
-                      let answer = answer(fromBlob: Array(blob)) else { continue }
+                    let dictionary = object as? [String: Any],
+                    let blob = dictionary[blobKey] as? Data,
+                    let answer = answer(fromBlob: Array(blob))
+                else { continue }
                 return answer
             }
         }
@@ -271,9 +283,10 @@ public enum HPOffer {
 
     private static func answer(fromBlob compressed: [UInt8]) -> HPAnswer? {
         guard let inflated = try? HPZlib.inflate(compressed),
-              let top = try? HPProtobufReader.fields(inflated),
-              let video = top.firstBytes(5),
-              let fields = try? HPProtobufReader.fields(video) else { return nil }
+            let top = try? HPProtobufReader.fields(inflated),
+            let video = top.firstBytes(5),
+            let fields = try? HPProtobufReader.fields(video)
+        else { return nil }
         return HPAnswer(
             width: Int(fields.firstVarint(4) ?? 0),
             height: Int(fields.firstVarint(5) ?? 0),

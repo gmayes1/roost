@@ -109,7 +109,10 @@ public actor HPSession {
 
     private let display: RemoteDisplay?
 
-    public init(host: String, port: UInt16 = 5900, credentials: RFBCredentials, logicalWidth: Int, logicalHeight: Int, scale: Double, display: RemoteDisplay? = nil) throws {
+    public init(
+        host: String, port: UInt16 = 5900, credentials: RFBCredentials, logicalWidth: Int, logicalHeight: Int,
+        scale: Double, display: RemoteDisplay? = nil
+    ) throws {
         self.display = display
         self.host = host
         self.port = port
@@ -120,7 +123,8 @@ public actor HPSession {
         videoReceiver = try HPSRTPReceiver(masterBlob: videoHostKey)
         audioReceiver = try HPSRTPReceiver(masterBlob: audioHostKey)
         hostReports = [try HPSRTCPReceiver(masterBlob: videoHostKey), try HPSRTCPReceiver(masterBlob: audioHostKey)]
-        audioKeepalive = try HPSRTPSender(masterBlob: audioViewerKey, ssrc: audioSSRC, payloadType: 101, timestampIncrement: 480)
+        audioKeepalive = try HPSRTPSender(
+            masterBlob: audioViewerKey, ssrc: audioSSRC, payloadType: 101, timestampIncrement: 480)
         rtcpSender = try HPSRTCPSender(masterBlob: videoViewerKey)
         requestedDisplay = (logicalWidth, logicalHeight, scale)
         (events, continuation) = AsyncStream.makeStream(bufferingPolicy: .unbounded)
@@ -134,7 +138,7 @@ public actor HPSession {
     private func trace(_ message: String) {
         Self.logger.notice("\(message, privacy: .public)")
         #if DEBUG
-        print("ROOST-HP", message)
+            print("ROOST-HP", message)
         #endif
     }
 
@@ -234,7 +238,8 @@ public actor HPSession {
         let serverKey = try keyReader.bytes(Int(try keyReader.u32()))
         trace("host key \(serverKey.count) bytes")
 
-        try await transport.write(try HPSRPClient.identityMessage(username: credentials.username, serverKeyDER: serverKey))
+        try await transport.write(
+            try HPSRPClient.identityMessage(username: credentials.username, serverKeyDER: serverKey))
         let challengeBody = try await transport.read(Int(try await transport.readUInt32()))
         let challenge: HPSRPClient.Challenge
         do {
@@ -271,7 +276,9 @@ public actor HPSession {
             guard Self.now() < deadline else { throw HPSessionError.rateLimited }
             pending += try await transport.readSome()
             while let first = pending.first {
-                if Array(pending.prefix(4)) == [0x00, 0x4a, 0x00, 0x01] { throw HPSessionError.sessionSelectUnsupported }
+                if Array(pending.prefix(4)) == [0x00, 0x4a, 0x00, 0x01] {
+                    throw HPSessionError.sessionSelectUnsupported
+                }
                 if first == 0x14 {
                     guard pending.count >= 8 else { break }
                     pending.removeFirst(8)
@@ -296,12 +303,13 @@ public actor HPSession {
         if !pending.isEmpty { try absorb(pending) }
 
         try await send(HPMessages.setEncodings())
-        offerBytes = try HPOffer.build(HPOfferConfiguration(
-            videoSSRC: videoSSRC, audioSSRC: audioSSRC,
-            audioViewerKey: audioViewerKey, audioHostKey: audioHostKey,
-            videoViewerKey: videoViewerKey, videoHostKey: videoHostKey,
-            longTermReference: false
-        ))
+        offerBytes = try HPOffer.build(
+            HPOfferConfiguration(
+                videoSSRC: videoSSRC, audioSSRC: audioSSRC,
+                audioViewerKey: audioViewerKey, audioHostKey: audioHostKey,
+                videoViewerKey: videoViewerKey, videoHostKey: videoHostKey,
+                longTermReference: false
+            ))
         try await send(offerBytes)
         try await send(HPMessages.fullFramebufferUpdateRequest())
         try await send(HPMessages.autoPasteboard())
@@ -311,7 +319,8 @@ public actor HPSession {
 
     private func rekeyPayload(_ rect: HPRekeyRectangle) -> [UInt8] {
         let g = rect.generation
-        return [UInt8(g >> 24), UInt8(g >> 16 & 0xff), UInt8(g >> 8 & 0xff), UInt8(g & 0xff)] + rect.wrappedKey + rect.wrappedIV
+        return [UInt8(g >> 24), UInt8(g >> 16 & 0xff), UInt8(g >> 8 & 0xff), UInt8(g & 0xff)] + rect.wrappedKey
+            + rect.wrappedIV
     }
 
     private func displayConfiguration() -> [UInt8] {
@@ -427,12 +436,13 @@ public actor HPSession {
     }
 
     private func reoffer() throws -> [UInt8] {
-        offerBytes = try HPOffer.build(HPOfferConfiguration(
-            videoSSRC: videoSSRC, audioSSRC: audioSSRC,
-            audioViewerKey: audioViewerKey, audioHostKey: audioHostKey,
-            videoViewerKey: videoViewerKey, videoHostKey: videoHostKey,
-            longTermReference: false
-        ))
+        offerBytes = try HPOffer.build(
+            HPOfferConfiguration(
+                videoSSRC: videoSSRC, audioSSRC: audioSSRC,
+                audioViewerKey: audioViewerKey, audioHostKey: audioHostKey,
+                videoViewerKey: videoViewerKey, videoHostKey: videoHostKey,
+                longTermReference: false
+            ))
         degenerateRetries = 0
         return offerBytes
     }
@@ -458,7 +468,9 @@ public actor HPSession {
                 receiveReport(datagram)
                 continue
             }
-            guard HPRTCP.classify(datagram) == .rtp, let packet = audioReceiver.unprotect(datagram), packet.payloadType == 101 else { continue }
+            guard HPRTCP.classify(datagram) == .rtp, let packet = audioReceiver.unprotect(datagram),
+                packet.payloadType == 101
+            else { continue }
             continuation.yield(.audio(packet.payload))
         }
     }
@@ -544,7 +556,9 @@ public actor HPSession {
         }
         tracker.noteDecodedFrame(at: now)
         guard canvas.width > 0 else { return }
-        display?.drawTiles(frames.map { RemoteDisplay.Tile(pixelBuffer: $0.pixelBuffer, row: $0.tile * $0.height) }, canvasWidth: canvas.width, canvasHeight: canvas.height)
+        display?.drawTiles(
+            frames.map { RemoteDisplay.Tile(pixelBuffer: $0.pixelBuffer, row: $0.tile * $0.height) },
+            canvasWidth: canvas.width, canvasHeight: canvas.height)
         pictureSink.yield(HPPictureBatch(frames: frames, canvasWidth: canvas.width, canvasHeight: canvas.height))
     }
 
@@ -555,7 +569,8 @@ public actor HPSession {
         case .missingParameterSets(let tile): requestKeyframe(tiles: [tile], reason: .missingParameterSets, now: now)
         case .decodeFailed(let tile, _): requestKeyframe(tiles: [tile], reason: .decoderRejected, now: now)
         case .missingReferences(let tile): requestKeyframe(tiles: [tile], reason: .missingReferences, now: now)
-        case .formatDescriptionFailed, .sessionCreationFailed: requestKeyframe(tiles: [0], reason: .decoderRejected, now: now)
+        case .formatDescriptionFailed, .sessionCreationFailed:
+            requestKeyframe(tiles: [0], reason: .decoderRejected, now: now)
         }
     }
 
@@ -564,7 +579,9 @@ public actor HPSession {
         for tile in policy.request(tiles: tiles, reason: reason, at: now) where tile < group.count {
             let target = group.ssrcs[tile]
             firSequence &+= 1
-            audioSocket.send(rtcpSender.protect(HPRTCP.keyframeRequest(senderSSRC: videoSSRC, targetSSRC: target, firSequence: firSequence)))
+            audioSocket.send(
+                rtcpSender.protect(
+                    HPRTCP.keyframeRequest(senderSSRC: videoSSRC, targetSSRC: target, firSequence: firSequence)))
         }
     }
 
@@ -681,6 +698,8 @@ public actor HPSession {
     public var canvasSize: CGSize { CGSize(width: canvas.width, height: canvas.height) }
 }
 
-private extension Unicode.GeneralCategory {
-    var isControlOrFormat: Bool { self == .control || self == .format || self == .unassigned || self == .privateUse }
+extension Unicode.GeneralCategory {
+    fileprivate var isControlOrFormat: Bool {
+        self == .control || self == .format || self == .unassigned || self == .privateUse
+    }
 }

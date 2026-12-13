@@ -22,7 +22,8 @@ actor Transport {
 
     nonisolated static func failure(_ error: NWError) -> Failure {
         switch error {
-        case .dns, .posix(.ETIMEDOUT), .posix(.EHOSTUNREACH), .posix(.ENETUNREACH), .posix(.EHOSTDOWN), .posix(.ENETDOWN):
+        case .dns, .posix(.ETIMEDOUT), .posix(.EHOSTUNREACH), .posix(.ENETUNREACH), .posix(.EHOSTDOWN),
+            .posix(.ENETDOWN):
             .unreachable(describe(error))
         default:
             .connectionFailed(describe(error))

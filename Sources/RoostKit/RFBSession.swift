@@ -100,7 +100,10 @@ public actor RFBSession {
     private var loop: Task<Void, Never>?
     private let display: RemoteDisplay?
 
-    public init(host: String, port: UInt16, credentials: RFBCredentials, originalSize: (width: Int, height: Int)? = nil, display: RemoteDisplay? = nil) {
+    public init(
+        host: String, port: UInt16, credentials: RFBCredentials, originalSize: (width: Int, height: Int)? = nil,
+        display: RemoteDisplay? = nil
+    ) {
         self.display = display
         transport = Transport(host: host, port: port)
         self.credentials = credentials
@@ -121,7 +124,8 @@ public actor RFBSession {
 
     public func stop() async {
         if let original = originalSize, resizableScreen != nil,
-           framebuffer.width != original.0 || framebuffer.height != original.1 {
+            framebuffer.width != original.0 || framebuffer.height != original.1
+        {
             await sendDesktopSize(width: original.0, height: original.1)
         }
         loop?.cancel()
@@ -171,7 +175,8 @@ public actor RFBSession {
         let prime = try await transport.read(keyLength)
         let serverKey = try await transport.read(keyLength)
         let parameters = ARDAuth.Parameters(generator: generator, prime: prime, serverPublicKey: serverKey)
-        let username = credentials.username, password = credentials.password
+        let username = credentials.username
+        let password = credentials.password
         let response = try await Task.detached(priority: .userInitiated) {
             try ARDAuth.respond(to: parameters, username: username, password: password)
         }.value
@@ -267,7 +272,8 @@ public actor RFBSession {
             case .cursor:
                 let pixels = try await transport.read(w * h * 4)
                 let mask = try await transport.read(((w + 7) / 8) * h)
-                continuation.yield(.cursor(Self.cursor(pixels: pixels, mask: mask, w: w, h: h, hotspot: CGPoint(x: x, y: y))))
+                continuation.yield(
+                    .cursor(Self.cursor(pixels: pixels, mask: mask, w: w, h: h, hotspot: CGPoint(x: x, y: y))))
             case .desktopSize:
                 framebuffer.resize(width: w, height: h)
                 needsFullUpload = true
@@ -282,7 +288,8 @@ public actor RFBSession {
                     let flags = try await transport.readUInt32()
                     screens.append(Screen(id: id, flags: flags))
                 }
-                let reason = x, status = y
+                let reason = x
+                let status = y
                 if reason == 1, status != 0 {
                     continuation.yield(.resizeRefused(status: status))
                 }
@@ -298,14 +305,17 @@ public actor RFBSession {
                 }
             }
         }
-        let width = framebuffer.width, height = framebuffer.height
+        let width = framebuffer.width
+        let height = framebuffer.height
         if needsFullUpload, resized || !changed.isEmpty {
             needsFullUpload = false
             let all = DirtyRect(x: 0, y: 0, width: width, height: height, pixels: framebuffer.pixels)
             send(FrameUpdate(width: width, height: height, rects: [all]))
         } else if !changed.isEmpty {
             let rects = changed.compactMap { rect -> DirtyRect? in
-                guard let (x, y, w, h) = framebuffer.clamp(x: rect.0, y: rect.1, w: rect.2, h: rect.3) else { return nil }
+                guard let (x, y, w, h) = framebuffer.clamp(x: rect.0, y: rect.1, w: rect.2, h: rect.3) else {
+                    return nil
+                }
                 return DirtyRect(x: x, y: y, width: w, height: h, pixels: framebuffer.region(x: x, y: y, w: w, h: h))
             }
             send(FrameUpdate(width: width, height: height, rects: rects))
@@ -337,7 +347,9 @@ public actor RFBSession {
     }
 
     public enum MouseButton: UInt8, Sendable {
-        case left = 1, middle = 2, right = 4
+        case left = 1
+        case middle = 2
+        case right = 4
     }
 
     public func movePointer(to point: CGPoint) async {
@@ -411,7 +423,8 @@ public actor RFBSession {
 
     public func restoreDesktopSize() async {
         guard let original = originalSize, resizableScreen != nil,
-              framebuffer.width != original.0 || framebuffer.height != original.1 else { return }
+            framebuffer.width != original.0 || framebuffer.height != original.1
+        else { return }
         requestedSize = original
         await sendDesktopSize(width: original.0, height: original.1)
     }
@@ -437,4 +450,6 @@ public actor RFBSession {
 }
 
 private func be16(_ v: UInt16) -> [UInt8] { [UInt8(v >> 8), UInt8(v & 0xFF)] }
-private func be32(_ v: UInt32) -> [UInt8] { [UInt8(v >> 24), UInt8((v >> 16) & 0xFF), UInt8((v >> 8) & 0xFF), UInt8(v & 0xFF)] }
+private func be32(_ v: UInt32) -> [UInt8] {
+    [UInt8(v >> 24), UInt8((v >> 16) & 0xFF), UInt8((v >> 8) & 0xFF), UInt8(v & 0xFF)]
+}

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import RoostKit
 
 private func hpHex(_ string: String) -> [UInt8] {
@@ -34,7 +35,9 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
     }
 
     @Test func `SRTCP blob derivation`() throws {
-        #expect(hpHexString(srtcpBlob) == "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e")
+        #expect(
+            hpHexString(srtcpBlob)
+                == "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e")
         let keys = try HPSRTPSessionKeys(masterBlob: srtcpBlob, rtcp: true)
         #expect(hpHexString(keys.cipherKey) == "8270752381d441b000c6ce9b45ca301be1688fcc1f079fb4a555dce5f76e393e")
         #expect(hpHexString(keys.authKey) == "c9fcfa530efa1d049d8340ff7e0ebcf9c3788783")
@@ -42,7 +45,8 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
     }
 
     @Test func `Protected audio keepalives and decryption`() throws {
-        var sender = try HPSRTPSender(masterBlob: srtpBlob, ssrc: 0x1122_3344, payloadType: 101, timestampIncrement: 480)
+        var sender = try HPSRTPSender(
+            masterBlob: srtpBlob, ssrc: 0x1122_3344, payloadType: 101, timestampIncrement: 480)
         let payload: [UInt8] = [0x00, 0x68, 0x34, 0x00]
         let first = sender.protect(payload: payload)
         let second = sender.protect(payload: payload)
@@ -106,7 +110,8 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
     private let contentKey = (100..<116).map { UInt8($0) }
     private let contentIV = (200..<216).map { UInt8($0) }
     private let first = "0020b9240a240eb5b5e0533f37f46b64c974776d981fda19bff1e3e47a46836f8a17"
-    private let second = "0040a4a57000855917519acce2d6c5af24776e85c012b42cffa32c4b73e3c6285fe202c9d74dd4309368957046c26e34e31a698f6d0db2b49bd8c9a3f8123f470d6d"
+    private let second =
+        "0040a4a57000855917519acce2d6c5af24776e85c012b42cffa32c4b73e3c6285fe202c9d74dd4309368957046c26e34e31a698f6d0db2b49bd8c9a3f8123f470d6d"
 
     @Test func `Rekey unwrap`() throws {
         let payload = hpHex("00000001f39ebcb1c9015b786c0d98dccd780bd82903f3e55692697a3b10bbaeaab20ac1")
@@ -175,11 +180,15 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
 
 @Suite struct HPRTCPTests {
     @Test func `Round trip from a host receiver report echoing our sender report`() {
-        let ours: UInt32 = 0xaabbccdd
+        let ours: UInt32 = 0xaabb_ccdd
         let lsr: UInt32 = 0x1234_8000
         let dlsr: UInt32 = 0x0000_4000
-        let block = HPRTCPReportBlock(ssrc: ours, fractionLost: 0, cumulativeLost: 0, extendedHighestSequence: 0, jitter: 0, lastSenderReport: lsr, delaySinceLastSenderReport: dlsr)
-        let other = HPRTCPReportBlock(ssrc: 7, fractionLost: 0, cumulativeLost: 0, extendedHighestSequence: 0, jitter: 0, lastSenderReport: 1, delaySinceLastSenderReport: 1)
+        let block = HPRTCPReportBlock(
+            ssrc: ours, fractionLost: 0, cumulativeLost: 0, extendedHighestSequence: 0, jitter: 0,
+            lastSenderReport: lsr, delaySinceLastSenderReport: dlsr)
+        let other = HPRTCPReportBlock(
+            ssrc: 7, fractionLost: 0, cumulativeLost: 0, extendedHighestSequence: 0, jitter: 0, lastSenderReport: 1,
+            delaySinceLastSenderReport: 1)
         let rr = HPRTCP.receiverReport(senderSSRC: 42, blocks: [other, block])
         let sr = HPRTCP.emptySenderReport(senderSSRC: 42, ntpSeconds: 1, ntpFraction: 2, rtpTimestamp: 3)
         let now = lsr &+ dlsr &+ 0x0000_0ccc
@@ -191,17 +200,22 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
 
     private let sender: UInt32 = 0xaabb_ccdd
     private let target: UInt32 = 0x0102_0304
-    private let keyframe = "80c90001aabbccdd 84ce0004aabbccdd0000000001020304 07000000 81ce0002aabbccdd01020304 80c0000101020304"
+    private let keyframe =
+        "80c90001aabbccdd 84ce0004aabbccdd0000000001020304 07000000 81ce0002aabbccdd01020304 80c0000101020304"
 
     @Test func plaintexts() {
         #expect(HPRTCP.keyframeRequest(senderSSRC: sender, targetSSRC: target, firSequence: 7) == hpHex(keyframe))
-        #expect(HPRTCP.nackCompound(senderSSRC: sender, mediaSSRC: target, lost: [100, 101, 103, 117, 140])
-            == hpHex("80c90001aabbccdd81cd0005aabbccdd010203040064000500750000008c0000"))
+        #expect(
+            HPRTCP.nackCompound(senderSSRC: sender, mediaSSRC: target, lost: [100, 101, 103, 117, 140])
+                == hpHex("80c90001aabbccdd81cd0005aabbccdd010203040064000500750000008c0000"))
         #expect(HPRTCP.ltrAck(senderSSRC: sender, donl: 0x1234) == hpHex("80cc0003aabbccdd0000000500001234"))
         #expect(HPRTCP.emptyReceiverReport(senderSSRC: sender) == hpHex("80c90001aabbccdd"))
-        #expect(HPRTCP.pictureLossIndication(senderSSRC: sender, targetSSRC: target) == hpHex("81ce0002aabbccdd01020304"))
+        #expect(
+            HPRTCP.pictureLossIndication(senderSSRC: sender, targetSSRC: target) == hpHex("81ce0002aabbccdd01020304"))
         #expect(HPRTCP.legacyFIR(targetSSRC: target) == hpHex("80c0000101020304"))
-        #expect(HPRTCP.fullIntraRequest(senderSSRC: sender, targetSSRC: target, sequence: 7) == hpHex("84ce0004aabbccdd000000000102030407000000"))
+        #expect(
+            HPRTCP.fullIntraRequest(senderSSRC: sender, targetSSRC: target, sequence: 7)
+                == hpHex("84ce0004aabbccdd000000000102030407000000"))
     }
 
     @Test func `Sender report layout`() {
@@ -216,8 +230,9 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         let block = HPRTCPReportBlock(
             ssrc: 0x1122_3344, fractionLost: 0x40, cumulativeLost: 0x010203, extendedHighestSequence: 0x0001_fffe,
             jitter: 0x384, lastSenderReport: 0xaabb_ccdd, delaySinceLastSenderReport: 0x0001_8000)
-        #expect(HPRTCP.receiverReport(senderSSRC: 9, blocks: [block])
-            == hpHex("81c900070000000911223344400102030001fffe00000384aabbccdd00018000"))
+        #expect(
+            HPRTCP.receiverReport(senderSSRC: 9, blocks: [block])
+                == hpHex("81c900070000000911223344400102030001fffe00000384aabbccdd00018000"))
         #expect(HPRTCP.receiverReport(senderSSRC: 9, blocks: []) == hpHex("80c900010000 0009"))
     }
 
@@ -229,7 +244,10 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
     @Test func `SRTCP outputs and round trip`() throws {
         var sender = try HPSRTCPSender(masterBlob: srtcpBlob)
         let first = sender.protect(hpHex(keyframe))
-        #expect(hpHexString(first) == "80c90001aabbccddf102c7a6d44d18b02b9e3ac6e4b100a82a0168497c4928ae84bfc52534aae5a266442f1eb3e99331800000006d09dc31795b00fa968e")
+        #expect(
+            hpHexString(first)
+                == "80c90001aabbccddf102c7a6d44d18b02b9e3ac6e4b100a82a0168497c4928ae84bfc52534aae5a266442f1eb3e99331800000006d09dc31795b00fa968e"
+        )
         let ltr = HPRTCP.ltrAck(senderSSRC: self.sender, donl: 0x1234)
         let second = sender.protect(ltr)
         #expect(hpHexString(second) == "80cc0003aabbccdd73321f1bfe80620d80000001fac37922258b4f79bafb")
@@ -264,8 +282,11 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         #expect(hpHexString(HPCrypto.sha1(Array("abc".utf8))) == "a9993e364706816aba3e25717850c26c9cd0d89d")
         #expect(hpHexString(HPCrypto.sha256(Array("abc".utf8))).hasPrefix("ba7816bf8f01cfea"))
         #expect(hpHexString(HPCrypto.sha512(Array("abc".utf8))).hasPrefix("ddaf35a193617aba"))
-        #expect(hpHexString(HPCrypto.hmacSHA1(key: Array("key".utf8), data: Array("The quick brown fox jumps over the lazy dog".utf8)))
-            == "de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9")
+        #expect(
+            hpHexString(
+                HPCrypto.hmacSHA1(
+                    key: Array("key".utf8), data: Array("The quick brown fox jumps over the lazy dog".utf8)))
+                == "de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9")
     }
 
     @Test func `CBC chaining matches one shot`() {
@@ -274,7 +295,8 @@ private let srtcpBlob = (0..<46).map { UInt8((7 * $0 + 3) % 256) }
         var whole = [UInt8](repeating: 7, count: 16)
         let all = HPCrypto.aes128CBCEncrypt(key: key, iv: &whole, plaintext: data)
         var split = [UInt8](repeating: 7, count: 16)
-        let parts = HPCrypto.aes128CBCEncrypt(key: key, iv: &split, plaintext: Array(data[..<32]))
+        let parts =
+            HPCrypto.aes128CBCEncrypt(key: key, iv: &split, plaintext: Array(data[..<32]))
             + HPCrypto.aes128CBCEncrypt(key: key, iv: &split, plaintext: Array(data[32...]))
         #expect(all == parts)
         #expect(whole == split)
