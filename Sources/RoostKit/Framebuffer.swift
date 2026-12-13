@@ -101,7 +101,10 @@ final class Framebuffer {
 }
 
 enum ZRLE {
-    enum Failure: Error { case truncated, badSubencoding(UInt8) }
+    enum Failure: Error {
+        case truncated
+        case badSubencoding(UInt8)
+    }
 
     static func decode(_ data: [UInt8], into framebuffer: Framebuffer, x: Int, y: Int, w: Int, h: Int) throws {
         var reader = ByteCursor(data)

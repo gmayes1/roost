@@ -141,7 +141,10 @@ public struct HPSRPClient: Sendable {
 }
 
 public enum HPRSA {
-    public enum Failure: Error { case badKey, encrypt(String) }
+    public enum Failure: Error {
+        case badKey
+        case encrypt(String)
+    }
 
     public static func encryptPKCS1(_ plaintext: [UInt8], spki: [UInt8]) throws -> [UInt8] {
         let pkcs1 = try rsaPublicKey(fromSPKI: spki)

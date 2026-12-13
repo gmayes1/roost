@@ -74,7 +74,7 @@ public final class HPMediaSocket: @unchecked Sendable {
             }
             return self.tasks
         }
-        tasks.forEach { $0.cancel() }
+        for task in tasks { task.cancel() }
         outbound.finish()
         continuation.finish()
     }

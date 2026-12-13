@@ -194,7 +194,7 @@ public actor HPSession {
     private func shutdown() async {
         guard !stopped else { return }
         stopped = true
-        tasks.forEach { $0.cancel() }
+        for task in tasks { task.cancel() }
         await transport.abort()
         audioSocket.close()
         videoSocket.close()
