@@ -641,6 +641,7 @@ public actor HPSession {
     }
 
     public func press(_ button: HPPointerButtons, at point: CGPoint) async {
+        if point != pointer { await movePointer(to: point) }
         buttons.insert(button)
         await movePointer(to: point)
     }
