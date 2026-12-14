@@ -52,6 +52,8 @@ public struct BenchReport: Codable, Sendable {
     public var presentedMS: Spread?
     public var decodeToPresentMS: Spread?
     public var presentIntervalMS: Spread?
+    public var drawToTargetMS: Spread?
+    public var targetToPresentMS: Spread?
     public var misses: Int
 
     public var summary: String {
@@ -231,6 +233,8 @@ public enum BenchRunner {
             decodeToPresentMS: BenchReport.decodeToPresent(
                 counters, snapshot.presented, from: interactiveStart, to: interactiveEnd),
             presentIntervalMS: BenchReport.intervals(snapshot.presented, from: interactiveStart, to: interactiveEnd),
+            drawToTargetMS: BenchReport.spread(probe.stages.leads),
+            targetToPresentMS: BenchReport.spread(probe.stages.lates),
             misses: misses)
     }
 }

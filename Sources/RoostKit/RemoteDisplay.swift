@@ -280,7 +280,10 @@ public final class RemoteDisplay: Sendable {
         if report { lost.withLock { $0 }?() }
     }
 
-    public func draw(to drawable: CAMetalDrawable, scale: CGFloat, placement: (CGSize) -> Placement) {
+    public func draw(
+        to drawable: CAMetalDrawable, scale: CGFloat, target: CFTimeInterval = 0, placement: (CGSize) -> Placement
+    ) {
+        let started = CACurrentMediaTime()
         let signpost = roostSignposter.beginInterval("Draw")
         defer { roostSignposter.endInterval("Draw", signpost) }
         let drawable = Owned(drawable)
@@ -291,6 +294,7 @@ public final class RemoteDisplay: Sendable {
             if let probe, !batch.isEmpty {
                 drawable.value.addPresentedHandler { presented in
                     probe.presented(upTo: mark, at: presented.presentedTime)
+                    probe.noteStages(started: started, target: target, presented: presented.presentedTime)
                 }
             }
             let canvas = CGSize(width: batch.canvas.width, height: batch.canvas.height)

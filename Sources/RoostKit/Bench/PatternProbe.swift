@@ -35,6 +35,8 @@ public final class PatternProbe: Sendable {
         var cellTimes = [Double](repeating: 0, count: BenchPattern.columns * 3)
         var cellRejects = [Int](repeating: 0, count: BenchPattern.columns * 3)
         var latestTiles: [Int: RemoteDisplay.Tile] = [:]
+        var leads: [Double] = []
+        var lates: [Double] = []
         var counters: [Mark] = []
         var clicks: [Mark] = []
         var presented: [Mark] = []
@@ -87,6 +89,17 @@ public final class PatternProbe: Sendable {
             }.joined(separator: " ")
         }
     }
+
+    public func noteStages(started: Double, target: Double, presented: Double) {
+        guard target > 0, presented > 0 else { return }
+        state.withLock { s in
+            guard s.leads.count < Self.logLimit else { return }
+            s.leads.append((target - started) * 1000)
+            s.lates.append((presented - target) * 1000)
+        }
+    }
+
+    public var stages: (leads: [Double], lates: [Double]) { state.withLock { ($0.leads, $0.lates) } }
 
     public var latestTiles: [RemoteDisplay.Tile] {
         state.withLock { s in s.latestTiles.sorted { $0.key < $1.key }.map(\.value) }
