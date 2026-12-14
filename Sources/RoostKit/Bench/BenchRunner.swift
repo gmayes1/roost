@@ -86,6 +86,7 @@ public struct BenchReport: Codable, Sendable {
         let window = marks.filter { $0.time >= start && $0.time < end }
         guard window.count >= 2, let first = window.first, let last = window.last else { return nil }
         let modulus = 1 << BenchPattern.counterBits
+        let plausible = 240
         var skipped = 0
         var misreads = 0
         var span = 0
@@ -94,8 +95,9 @@ public struct BenchReport: Codable, Sendable {
         for (a, b) in zip(window, window.dropFirst()) {
             intervals.append((b.time - a.time) * 1000)
             let step = (b.value - previous + modulus) % modulus
-            guard step < modulus / 2 else {
+            guard step < plausible else {
                 misreads += 1
+                if (b.value - a.value + modulus) % modulus < plausible { previous = b.value }
                 continue
             }
             previous = b.value

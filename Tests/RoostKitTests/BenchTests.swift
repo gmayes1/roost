@@ -145,6 +145,15 @@ import Testing
         #expect(rate.sourceFPS < 61)
     }
 
+    @Test func `A misread first mark does not poison the whole window`() throws {
+        let marks = ([40000] + Array(100..<160)).enumerated().map {
+            PatternProbe.Mark(value: $0.element, time: Double($0.offset) / 60, sequence: $0.offset)
+        }
+        let rate = try #require(BenchReport.rate(marks, from: 0, to: 2))
+        #expect(rate.misreads == 2)
+        #expect(rate.sourceFPS > 55)
+    }
+
     @Test func `The counter wraps at 16 bits`() throws {
         let marks = [65534, 65535, 0, 1].enumerated().map {
             PatternProbe.Mark(value: $0.element, time: Double($0.offset) / 60, sequence: $0.offset)
