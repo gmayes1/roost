@@ -66,7 +66,7 @@ let display = try RemoteDisplay()
 let probe = PatternProbe()
 display.attachProbe(probe)
 
-let flusher = Task.detached(priority: .high) {
+let flusher = Task(priority: .high) {
     while !Task.isCancelled {
         display.flush()
         try? await Task.sleep(for: .milliseconds(8))

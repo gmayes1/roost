@@ -55,6 +55,29 @@ public final class PatternProbe: Sendable {
         }
     }
 
+    public var box: CGRect? { state.withLock { $0.box } }
+
+    public var hasCounter: Bool { state.withLock { !$0.counters.isEmpty } }
+
+    public var lastClick: Int? { state.withLock { $0.clicks.last?.value } }
+
+    public func click(after time: Double) -> Mark? {
+        state.withLock { s in s.clicks.last.flatMap { $0.time >= time ? $0 : nil } }
+    }
+
+    public func presentation(of sequence: Int) -> Mark? {
+        state.withLock { s in
+            guard let last = s.presented.last, last.sequence >= sequence else { return nil }
+            var low = 0
+            var high = s.presented.count - 1
+            while low < high {
+                let mid = (low + high) / 2
+                if s.presented[mid].sequence >= sequence { high = mid } else { low = mid + 1 }
+            }
+            return s.presented[low]
+        }
+    }
+
     public func presented(upTo sequence: Int, at time: Double) {
         guard time > 0 else { return }
         state.withLock { s in
@@ -102,7 +125,8 @@ public final class PatternProbe: Sendable {
             if s.canvas != (update.width, update.height) { s.reset(width: update.width, height: update.height) }
             var touched = false
             for rect in update.rects where rect.width > 0 && rect.height > 0 {
-                rect.pixels.withUnsafeBufferPointer { px in
+                do {
+                    let px = rect.pixels.span
                     func pixel(_ x: Int, _ y: Int) -> Pixel {
                         let i = ((y - rect.y) * rect.width + (x - rect.x)) * 4
                         guard i >= 0, i + 2 < px.count else { return .other }
@@ -122,7 +146,7 @@ public final class PatternProbe: Sendable {
                         }
                         if hits > 0 { s.box = Self.validate(bounds, hits: hits) }
                     }
-                    guard let box = s.box else { return }
+                    guard let box = s.box else { continue }
                     let frame = CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height)
                     if Self.sample(&s, box: box, inside: frame, read: pixel) { touched = true }
                 }

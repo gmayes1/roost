@@ -108,9 +108,8 @@ public enum BenchRunner {
     public static func waitForPattern(_ probe: PatternProbe, timeout: Duration = .seconds(30)) async -> CGRect? {
         let clock = ContinuousClock()
         let deadline = clock.now + timeout
-        while clock.now < deadline {
-            let snapshot = probe.snapshot()
-            if let box = snapshot.box, !snapshot.counters.isEmpty { return box }
+        while clock.now < deadline, !Task.isCancelled {
+            if let box = probe.box, probe.hasCounter { return box }
             try? await Task.sleep(for: .milliseconds(50))
         }
         return nil
@@ -127,19 +126,20 @@ public enum BenchRunner {
         let canvas = probe.snapshot().canvas
         log("pattern at \(box) on \(Int(canvas.width))x\(Int(canvas.height))")
         let idleStart = CACurrentMediaTime()
-        try? await Task.sleep(for: .seconds(idleSeconds))
+        do { try await Task.sleep(for: .seconds(idleSeconds)) } catch { return nil }
         let idleEnd = CACurrentMediaTime()
 
         var results: [BenchReport.Click] = []
         var misses = 0
         let interactiveStart = CACurrentMediaTime()
         for index in 0..<clicks {
-            guard let current = probe.snapshot().box else {
+            guard !Task.isCancelled else { return nil }
+            guard let current = probe.box else {
                 misses += 1
                 try? await Task.sleep(for: .milliseconds(300))
                 continue
             }
-            let before = probe.snapshot().clicks.last?.value ?? -1
+            let before = probe.lastClick ?? -1
             let expected = (before + 1) % (1 << BenchPattern.clickBits)
             let point = BenchPattern.target(in: current)
             let sent = CACurrentMediaTime()
@@ -148,7 +148,7 @@ public enum BenchRunner {
             let deadline = sent + 1.5
             var released = false
             while CACurrentMediaTime() < deadline {
-                if let hit = probe.snapshot().clicks.last(where: { $0.time >= sent }) {
+                if let hit = probe.click(after: sent) {
                     decoded = hit
                     break
                 }
@@ -163,7 +163,7 @@ public enum BenchRunner {
             if let decoded {
                 let wait = CACurrentMediaTime() + 0.25
                 while CACurrentMediaTime() < wait {
-                    if let shown = probe.snapshot().presented.first(where: { $0.sequence >= decoded.sequence }) {
+                    if let shown = probe.presentation(of: decoded.sequence) {
                         presentedMS = (shown.time - sent) * 1000
                         break
                     }
