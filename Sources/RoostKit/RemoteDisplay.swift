@@ -70,6 +70,7 @@ public final class RemoteDisplay: Sendable {
         var uploads: [Upload]
         var staging: [Owned<MTLBuffer>]
         var cursor: RemoteCursor??
+        var probeMark = 0
         var isEmpty: Bool { tiles.isEmpty && uploads.isEmpty && cursor == nil }
     }
 
@@ -172,7 +173,9 @@ public final class RemoteDisplay: Sendable {
     public func apply(_ update: FrameUpdate) {
         let signpost = roostSignposter.beginInterval("Upload rects")
         defer { roostSignposter.endInterval("Upload rects", signpost) }
+        let probe = probe.withLock { $0 }
         let overflow = inbox.withLock { inbox -> Bool in
+            defer { probe?.observe(update) }
             resize(&inbox, width: update.width, height: update.height)
             guard inbox.canvas.width > 0 else { return false }
             for rect in update.rects where rect.width > 0 && rect.height > 0 {
@@ -189,20 +192,20 @@ public final class RemoteDisplay: Sendable {
             inbox.hasContent = true
             return inbox.stagedBytes >= Self.stagingFlushThreshold
         }
-        probe.withLock { $0 }?.observe(update)
         if overflow { flush() }
         notify()
     }
 
     public func drawTiles(_ tiles: [Tile], canvasWidth: Int, canvasHeight: Int) {
         guard !tiles.isEmpty else { return }
+        let probe = probe.withLock { $0 }
         inbox.withLock { inbox in
+            defer { probe?.observe(tiles: tiles, canvasWidth: canvasWidth, canvasHeight: canvasHeight) }
             resize(&inbox, width: canvasWidth, height: canvasHeight)
             guard inbox.canvas.width > 0 else { return }
             for tile in tiles where tile.row < canvasHeight { inbox.tiles[tile.row] = tile.pixelBuffer }
             inbox.hasContent = true
         }
-        probe.withLock { $0 }?.observe(tiles: tiles, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
         notify()
     }
 
@@ -245,7 +248,7 @@ public final class RemoteDisplay: Sendable {
         return (buffer, 0)
     }
 
-    private func takeBatch() -> Batch? {
+    private func takeBatch(probe: PatternProbe? = nil) -> Batch? {
         inbox.withLock { inbox in
             guard !inbox.suspended else { return nil }
             let batch = Batch(
@@ -253,7 +256,8 @@ public final class RemoteDisplay: Sendable {
                 tiles: inbox.tiles.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
                 uploads: inbox.uploads,
                 staging: inbox.staging,
-                cursor: inbox.cursor
+                cursor: inbox.cursor,
+                probeMark: probe?.watermark ?? 0
             )
             inbox.tiles.removeAll(keepingCapacity: true)
             inbox.uploads.removeAll(keepingCapacity: true)
@@ -288,10 +292,10 @@ public final class RemoteDisplay: Sendable {
         defer { roostSignposter.endInterval("Draw", signpost) }
         let drawable = Owned(drawable)
         let probe = probe.withLock { $0 }
-        let mark = probe?.watermark ?? 0
         renderer.withLock { renderer in
-            guard let batch = takeBatch() else { return }
+            guard let batch = takeBatch(probe: probe) else { return }
             if let probe, !batch.isEmpty {
+                let mark = batch.probeMark
                 drawable.value.addPresentedHandler { presented in
                     probe.presented(upTo: mark, at: presented.presentedTime)
                     probe.noteStages(started: started, target: target, presented: presented.presentedTime)

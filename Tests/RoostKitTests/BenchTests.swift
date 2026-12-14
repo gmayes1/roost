@@ -136,6 +136,13 @@ import Testing
         #expect(rate.distinctFrames == 5)
     }
 
+    @Test func `A stall counts against the received rate`() throws {
+        let marks = (0..<60).map { PatternProbe.Mark(value: $0, time: Double($0) / 60, sequence: $0) }
+        let rate = try #require(BenchReport.rate(marks, from: 0, to: 10))
+        #expect(rate.receivedFPS < 7)
+        #expect(rate.arrivalFPS > 59)
+    }
+
     @Test func `A counter misread does not inflate the source rate`() throws {
         let marks = [10, 11, 9, 12, 13].enumerated().map {
             PatternProbe.Mark(value: $0.element, time: Double($0.offset) / 60, sequence: $0.offset)

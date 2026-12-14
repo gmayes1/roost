@@ -27,6 +27,7 @@ public struct BenchReport: Codable, Sendable {
         public var seconds: Double
         public var distinctFrames: Int
         public var receivedFPS: Double
+        public var arrivalFPS: Double
         public var sourceFPS: Double
         public var skippedFrames: Int
         public var misreads: Int
@@ -61,7 +62,7 @@ public struct BenchReport: Codable, Sendable {
         var lines = ["\(path) \(note) canvas \(canvas.map(String.init).joined(separator: "x"))"]
         if let idle {
             lines.append(
-                "idle fps \(f(idle.receivedFPS)) of source \(f(idle.sourceFPS)), skipped \(idle.skippedFrames), interval p99 \(f(idle.intervalMS?.p99)) ms"
+                "idle fps \(f(idle.receivedFPS)) (while arriving \(f(idle.arrivalFPS))) of source \(f(idle.sourceFPS)), skipped \(idle.skippedFrames), interval p99 \(f(idle.intervalMS?.p99)) ms"
             )
         }
         if let interactive {
@@ -136,8 +137,8 @@ public struct BenchReport: Codable, Sendable {
         for mark in window { buckets[min(buckets.count - 1, Int(mark.time - start))] += 1 }
         let elapsed = last.time - first.time
         return Rate(
-            seconds: seconds, distinctFrames: window.count, receivedFPS: Double(window.count - 1) / elapsed,
-            sourceFPS: Double(span) / elapsed, skippedFrames: skipped, misreads: misreads, perSecond: buckets,
+            seconds: seconds, distinctFrames: window.count, receivedFPS: Double(window.count) / seconds,
+            arrivalFPS: Double(window.count - 1) / elapsed, sourceFPS: Double(span) / elapsed, skippedFrames: skipped, misreads: misreads, perSecond: buckets,
             intervalMS: spread(intervals))
     }
 }
