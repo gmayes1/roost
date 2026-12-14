@@ -138,7 +138,8 @@ public struct BenchReport: Codable, Sendable {
         let elapsed = last.time - first.time
         return Rate(
             seconds: seconds, distinctFrames: window.count, receivedFPS: Double(window.count) / seconds,
-            arrivalFPS: Double(window.count - 1) / elapsed, sourceFPS: Double(span) / elapsed, skippedFrames: skipped, misreads: misreads, perSecond: buckets,
+            arrivalFPS: Double(window.count - 1) / elapsed, sourceFPS: Double(span) / elapsed, skippedFrames: skipped,
+            misreads: misreads, perSecond: buckets,
             intervalMS: spread(intervals))
     }
 }

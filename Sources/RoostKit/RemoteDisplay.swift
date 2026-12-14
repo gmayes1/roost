@@ -82,6 +82,7 @@ public final class RemoteDisplay: Sendable {
     private let changed = Mutex<ChangeHandler?>(nil)
     private let lost = Mutex<(@Sendable () -> Void)?>(nil)
     private let probe = Mutex<PatternProbe?>(nil)
+    private let flushedUnseen = Mutex(false)
 
     private static let stagingChunk = 8 << 20
     private static let stagingFlushThreshold = 64 << 20
@@ -294,7 +295,11 @@ public final class RemoteDisplay: Sendable {
         let probe = probe.withLock { $0 }
         renderer.withLock { renderer in
             guard let batch = takeBatch(probe: probe) else { return }
-            if let probe, !batch.isEmpty {
+            let flushed = flushedUnseen.withLock { unseen in
+                defer { unseen = false }
+                return unseen
+            }
+            if let probe, !batch.isEmpty || flushed {
                 let mark = batch.probeMark
                 drawable.value.addPresentedHandler { presented in
                     probe.presented(upTo: mark, at: presented.presentedTime)
@@ -316,6 +321,7 @@ public final class RemoteDisplay: Sendable {
         guard !parked else { return }
         renderer.withLock { renderer in
             guard let batch = takeBatch(), !batch.isEmpty else { return }
+            flushedUnseen.withLock { $0 = true }
             settle(renderer.submit(batch, into: nil, scale: 1, placement: nil))
         }
     }
