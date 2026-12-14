@@ -97,6 +97,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         let window = NSPanel(
             contentRect: NSRect(origin: origin, size: size), styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
         window.level = .floating
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
         window.isOpaque = true
