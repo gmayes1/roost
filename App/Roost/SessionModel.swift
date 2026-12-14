@@ -521,7 +521,11 @@ final class SessionModel: Identifiable {
                 release: { point in await MainActor.run { self?.send { await $0.release(point) } } })
             let report = await BenchRunner.run(
                 probe: probe, path: path, note: note, clicks: bench.clicks, idleSeconds: bench.idleSeconds,
-                input: input, log: { BenchMode.trace($0) })
+                input: input,
+                log: { line in
+                    BenchMode.trace(line)
+                    if line.contains("miss cells") { BenchMode.dump(probe.latestTiles, label: line) }
+                })
             guard let self else { return }
             if let report {
                 BenchMode.save(report)

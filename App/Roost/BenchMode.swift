@@ -1,3 +1,4 @@
+import CoreImage
 import Foundation
 import RoostKit
 import os
@@ -32,6 +33,22 @@ nonisolated struct BenchMode: Sendable {
             try? handle.write(contentsOf: entry)
         } else {
             try? entry.write(to: file)
+        }
+    }
+
+    static func dump(_ tiles: [RemoteDisplay.Tile], label: String) {
+        let folder = URL.documentsDirectory.appending(path: "bench/tiles")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let stamp = label.split(separator: " ").prefix(2).joined(separator: "-")
+        let context = CIContext()
+        for tile in tiles {
+            tile.pixelBuffer.withUnsafeBuffer { buffer in
+                let image = CIImage(cvPixelBuffer: buffer)
+                let file = folder.appending(path: "\(stamp)-row\(tile.row).png")
+                try? context.writePNGRepresentation(
+                    of: image, to: file, format: .RGBA8,
+                    colorSpace: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB())
+            }
         }
     }
 

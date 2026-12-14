@@ -34,6 +34,7 @@ public final class PatternProbe: Sendable {
         var cells = [Bool?](repeating: nil, count: BenchPattern.columns * 3)
         var cellTimes = [Double](repeating: 0, count: BenchPattern.columns * 3)
         var cellRejects = [Int](repeating: 0, count: BenchPattern.columns * 3)
+        var latestTiles: [Int: RemoteDisplay.Tile] = [:]
         var counters: [Mark] = []
         var clicks: [Mark] = []
         var presented: [Mark] = []
@@ -85,6 +86,10 @@ public final class PatternProbe: Sendable {
                 return "\(bit)/\(age)/\(s.cellRejects[index])"
             }.joined(separator: " ")
         }
+    }
+
+    public var latestTiles: [RemoteDisplay.Tile] {
+        state.withLock { s in s.latestTiles.sorted { $0.key < $1.key }.map(\.value) }
     }
 
     public var hasCounter: Bool { state.withLock { !$0.counters.isEmpty } }
@@ -191,6 +196,7 @@ public final class PatternProbe: Sendable {
         state.withLock { s in
             if s.canvas != (canvasWidth, canvasHeight) { s.reset(width: canvasWidth, height: canvasHeight) }
             s.updates += 1
+            for tile in tiles { s.latestTiles[tile.row] = tile }
             if s.box == nil {
                 for tile in tiles {
                     s.format = Self.describe(tile)
