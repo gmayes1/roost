@@ -75,7 +75,6 @@ private nonisolated final class RenderLoop: NSObject, CAMetalDisplayLinkDelegate
         var scale: CGFloat = 1
         var applied = CGSize.zero
         var lastDraw: CFTimeInterval = 0
-        var scheduled = false
         var previousTarget: CFTimeInterval = 0
         var ticks: [Double] = []
         var leads: [Double] = []
@@ -83,8 +82,6 @@ private nonisolated final class RenderLoop: NSObject, CAMetalDisplayLinkDelegate
     }
 
     private static let idleGrace: CFTimeInterval = 0.25
-    private static let direct = UserDefaults.standard.bool(forKey: "RoostDirectPresent")
-    private static let minimumRate = UserDefaults.standard.float(forKey: "RoostLinkMinimum")
     private static let measuring = BenchMode.current != nil
 
     private let layer: CAMetalLayer
@@ -100,16 +97,12 @@ private nonisolated final class RenderLoop: NSObject, CAMetalDisplayLinkDelegate
         super.init()
         let started = DispatchSemaphore(value: 0)
         let thread = Thread { [self] in
-            if !Self.direct {
-                let link = CAMetalDisplayLink(metalLayer: self.layer)
-                link.delegate = self
-                link.preferredFrameRateRange = CAFrameRateRange(
-                    minimum: Self.minimumRate > 0 ? Self.minimumRate : 60, maximum: 120, preferred: 120)
-                link.preferredFrameLatency = 1
-                link.add(to: .current, forMode: .default)
-                self.link = link
-            }
-            if Self.direct { RunLoop.current.add(NSMachPort(), forMode: .default) }
+            let link = CAMetalDisplayLink(metalLayer: self.layer)
+            link.delegate = self
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            link.preferredFrameLatency = 1
+            link.add(to: .current, forMode: .default)
+            self.link = link
             state.withLock { $0.runLoop = CFRunLoopGetCurrent() }
             started.signal()
             CFRunLoopRun()
@@ -123,10 +116,6 @@ private nonisolated final class RenderLoop: NSObject, CAMetalDisplayLinkDelegate
     }
 
     func setNeedsDraw() {
-        guard !Self.direct else {
-            scheduleDirectDraw()
-            return
-        }
         let wake = state.withLock { state -> Bool in
             state.dirty = true
             guard state.paused else { return false }
@@ -137,14 +126,6 @@ private nonisolated final class RenderLoop: NSObject, CAMetalDisplayLinkDelegate
     }
 
     func resize(_ size: CGSize, scale: CGFloat) {
-        if Self.direct {
-            state.withLock { state in
-                state.drawableSize = size
-                state.scale = scale
-            }
-            scheduleDirectDraw()
-            return
-        }
         let wake = state.withLock { state -> Bool in
             state.drawableSize = size
             state.scale = scale
@@ -166,34 +147,6 @@ private nonisolated final class RenderLoop: NSObject, CAMetalDisplayLinkDelegate
             loop.display.detach(loop.layer)
             CFRunLoopStop(CFRunLoopGetCurrent())
         }
-    }
-
-    private func scheduleDirectDraw() {
-        let schedule = state.withLock { state -> Bool in
-            state.dirty = true
-            guard !state.scheduled else { return false }
-            state.scheduled = true
-            return true
-        }
-        if schedule { perform { $0.drawDirect() } }
-    }
-
-    private func drawDirect() {
-        let now = CACurrentMediaTime()
-        let frame = state.withLock { state -> (scale: CGFloat, size: CGSize?) in
-            state.scheduled = false
-            state.dirty = false
-            let resize = state.drawableSize != state.applied && state.drawableSize != .zero ? state.drawableSize : nil
-            if let resize { state.applied = resize }
-            return (state.scale, resize)
-        }
-        if let size = frame.size { layer.drawableSize = size }
-        if display.hasScreen, let drawable = layer.nextDrawable() {
-            display.draw(to: drawable, scale: frame.scale) { [viewport] canvas in
-                viewport.placement(at: now, canvas: canvas)
-            }
-        }
-        if frame.size != nil || viewport.isMoving(at: now) { scheduleDirectDraw() }
     }
 
     @discardableResult
