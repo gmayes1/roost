@@ -81,6 +81,36 @@ def zrle_payload(W=W, H=H):
                 flush()
     return data
 
+BENCH = os.environ.get("ROOST_BENCH") == "1"
+BOX_X, BOX_Y, CELL, GAP, COLS, ROWS = 40, 40, 48, 8, 8, 4
+BOX_W, BOX_H = GAP + COLS * (CELL + GAP), GAP + ROWS * (CELL + GAP)
+MAGENTA, WHITE, BLACK = bytes((0xFF, 0x00, 0xFF, 0)), bytes((0xFF, 0xFF, 0xFF, 0)), bytes((0, 0, 0, 0))
+
+def gray_bits(value, count):
+    g = value ^ (value >> 1)
+    return [bool(g & (1 << (count - 1 - i))) for i in range(count)]
+
+def pattern_bgrx(counter, clicks):
+    bits = gray_bits(counter % 65536, 16) + gray_bits(clicks % 256, 8) + [False] * 8
+    gap_row = MAGENTA * BOX_W
+    out = bytearray()
+    for row in range(ROWS):
+        out += gap_row * GAP
+        line = bytearray(MAGENTA * GAP)
+        for col in range(COLS):
+            line += (WHITE if bits[row * COLS + col] else BLACK) * CELL + MAGENTA * GAP
+        out += bytes(line) * CELL
+    out += gap_row * GAP
+    return bytes(out)
+
+def full_bgrx(counter, clicks, W=W, H=H):
+    base = bytearray(screen_bgrx())
+    box = pattern_bgrx(counter, clicks)
+    for y in range(BOX_H):
+        start = ((BOX_Y + y) * W + BOX_X) * 4
+        base[start:start + BOX_W * 4] = box[y * BOX_W * 4:(y + 1) * BOX_W * 4]
+    return bytes(base)
+
 def recv(conn, n):
     b = b""
     while len(b) < n:
@@ -122,6 +152,8 @@ def handle(conn):
     pf = struct.pack(">BBBBHHHBBB3x", 32, 24, 0, 1, 255, 255, 255, 16, 8, 0)
     conn.sendall(struct.pack(">HH", W, H) + pf + struct.pack(">I", len(name)) + name)
 
+    if BENCH:
+        return bench_loop(conn, W, H)
     compressor = zlib.compressobj()
     updates = 0
     resizable = False
@@ -189,6 +221,44 @@ def handle(conn):
             print("CLIPBOARD", recv(conn, n).decode(errors="replace"), flush=True)
         else:
             print("UNKNOWN", t, flush=True)
+            return
+
+def bench_loop(conn, W, H):
+    import time
+    start = time.monotonic()
+    clicks, buttons, sent_full, last_frame = 0, 0, False, -1
+    while True:
+        t = recv(conn, 1)[0]
+        if t == 0:
+            recv(conn, 19)
+        elif t == 2:
+            _, n = struct.unpack(">BH", recv(conn, 3))
+            recv(conn, 4 * n)
+        elif t == 3:
+            recv(conn, 9)
+            frame = int((time.monotonic() - start) * 60)
+            if frame <= last_frame:
+                time.sleep((last_frame + 1) / 60 - (time.monotonic() - start))
+                frame = last_frame + 1
+            last_frame = frame
+            if not sent_full:
+                sent_full = True
+                msg = struct.pack(">BxH", 0, 1) + struct.pack(">HHHHi", 0, 0, W, H, 0) + full_bgrx(frame, clicks, W, H)
+            else:
+                msg = (struct.pack(">BxH", 0, 1) + struct.pack(">HHHHi", BOX_X, BOX_Y, BOX_W, BOX_H, 0)
+                       + pattern_bgrx(frame, clicks))
+            conn.sendall(msg)
+        elif t == 4:
+            recv(conn, 7)
+        elif t == 5:
+            b, x, y = struct.unpack(">BHH", recv(conn, 5))
+            if b & 1 and not buttons & 1:
+                clicks += 1
+            buttons = b
+        elif t == 6:
+            recv(conn, 3)
+            recv(conn, struct.unpack(">I", recv(conn, 4))[0])
+        else:
             return
 
 def main():

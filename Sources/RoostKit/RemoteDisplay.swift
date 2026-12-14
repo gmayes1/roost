@@ -80,6 +80,7 @@ public final class RemoteDisplay: Sendable {
     private let attachedLayers = Mutex<[ObjectIdentifier: Int]>([:])
     private let changed = Mutex<ChangeHandler?>(nil)
     private let lost = Mutex<(@Sendable () -> Void)?>(nil)
+    private let probe = Mutex<PatternProbe?>(nil)
 
     private static let stagingChunk = 8 << 20
     private static let stagingFlushThreshold = 64 << 20
@@ -112,6 +113,10 @@ public final class RemoteDisplay: Sendable {
 
     public func removeOnChange(owner: AnyObject) {
         changed.withLock { if $0?.isOwned(by: owner) == true { $0 = nil } }
+    }
+
+    public func attachProbe(_ probe: PatternProbe?) {
+        self.probe.withLock { $0 = probe }
     }
 
     public func onLostUpdates(_ handler: (@Sendable () -> Void)?) {
@@ -184,6 +189,7 @@ public final class RemoteDisplay: Sendable {
             inbox.hasContent = true
             return inbox.stagedBytes >= Self.stagingFlushThreshold
         }
+        probe.withLock { $0 }?.observe(update)
         if overflow { flush() }
         notify()
     }
@@ -196,6 +202,7 @@ public final class RemoteDisplay: Sendable {
             for tile in tiles where tile.row < canvasHeight { inbox.tiles[tile.row] = tile.pixelBuffer }
             inbox.hasContent = true
         }
+        probe.withLock { $0 }?.observe(tiles: tiles, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
         notify()
     }
 
@@ -277,8 +284,15 @@ public final class RemoteDisplay: Sendable {
         let signpost = roostSignposter.beginInterval("Draw")
         defer { roostSignposter.endInterval("Draw", signpost) }
         let drawable = Owned(drawable)
+        let probe = probe.withLock { $0 }
+        let mark = probe?.watermark ?? 0
         renderer.withLock { renderer in
             guard let batch = takeBatch() else { return }
+            if let probe, !batch.isEmpty {
+                drawable.value.addPresentedHandler { presented in
+                    probe.presented(upTo: mark, at: presented.presentedTime)
+                }
+            }
             let canvas = CGSize(width: batch.canvas.width, height: batch.canvas.height)
             settle(renderer.present(batch, into: drawable.value, scale: scale, placement: placement(canvas)))
         }

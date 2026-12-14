@@ -1,0 +1,95 @@
+import AppKit
+import QuartzCore
+import RoostKit
+
+@MainActor
+final class PatternView: NSView {
+    private var counter = 0
+    private var clicks = 0
+    private var cells: [CALayer] = []
+    private var link: CADisplayLink?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        let root = CALayer()
+        root.isGeometryFlipped = true
+        root.backgroundColor = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1).cgColor
+        layer = root
+        for row in 0..<BenchPattern.rows {
+            for column in 0..<BenchPattern.columns {
+                let cell = CALayer()
+                cell.frame = BenchPattern.cellFrame(column: column, row: row)
+                cell.backgroundColor = NSColor.black.cgColor
+                root.addSublayer(cell)
+                cells.append(cell)
+            }
+        }
+        render()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var isFlipped: Bool { true }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        link?.invalidate()
+        guard window != nil else { return }
+        let link = displayLink(target: self, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        counter += 1
+        render()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        clicks += 1
+        render()
+    }
+
+    private func render() {
+        let bits =
+            BenchPattern.bits(counter % 65536, count: 16) + BenchPattern.bits(clicks % 256, count: 8)
+            + [Bool](repeating: clicks % 2 == 1, count: 8)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (cell, on) in zip(cells, bits) {
+            cell.backgroundColor = on ? NSColor.white.cgColor : NSColor.black.cgColor
+        }
+        CATransaction.commit()
+    }
+}
+
+@MainActor
+final class Delegate: NSObject, NSApplicationDelegate {
+    var window: NSWindow?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let screen = NSScreen.main ?? NSScreen.screens[0]
+        let size = BenchPattern.size
+        let visible = screen.visibleFrame
+        let origin = NSPoint(x: visible.minX + 40, y: visible.maxY - 40 - size.height)
+        let window = NSWindow(
+            contentRect: NSRect(origin: origin, size: size), styleMask: [.borderless], backing: .buffered,
+            defer: false)
+        window.level = .floating
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
+        window.isOpaque = true
+        window.hasShadow = false
+        window.contentView = PatternView(frame: NSRect(origin: .zero, size: size))
+        window.orderFrontRegardless()
+        self.window = window
+    }
+}
+
+let app = NSApplication.shared
+let delegate = Delegate()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()
