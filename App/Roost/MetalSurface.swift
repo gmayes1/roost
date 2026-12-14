@@ -100,6 +100,7 @@ private nonisolated final class RenderLoop: NSObject, CAMetalDisplayLinkDelegate
                 link.add(to: .current, forMode: .default)
                 self.link = link
             }
+            if Self.direct { RunLoop.current.add(NSMachPort(), forMode: .default) }
             state.withLock { $0.runLoop = CFRunLoopGetCurrent() }
             started.signal()
             CFRunLoopRun()
