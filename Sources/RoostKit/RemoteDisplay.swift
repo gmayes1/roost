@@ -307,7 +307,9 @@ public final class RemoteDisplay: Sendable {
                 }
             }
             let canvas = CGSize(width: batch.canvas.width, height: batch.canvas.height)
-            settle(renderer.present(batch, into: drawable.value, scale: scale, placement: placement(canvas)))
+            let result = renderer.present(batch, into: drawable.value, scale: scale, placement: placement(canvas))
+            if flushed, result.dropped { flushedUnseen.withLock { $0 = true } }
+            settle(result)
         }
     }
 
