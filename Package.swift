@@ -10,5 +10,7 @@ let package = Package(
     targets: [
         .target(name: "RoostKit", resources: [.process("Display.metal")]),
         .testTarget(name: "RoostKitTests", dependencies: ["RoostKit"]),
+        .executableTarget(name: "RoostBench", dependencies: ["RoostKit"]),
+        .executableTarget(name: "RoostFrameCounter", dependencies: ["RoostKit"]),
     ]
 )

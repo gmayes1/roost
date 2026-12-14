@@ -39,6 +39,9 @@ struct MetalSurface: UIViewRepresentable {
             if window == nil {
                 stop()
             } else if loop == nil {
+                if BenchMode.current != nil, let screen = window?.windowScene?.screen {
+                    BenchMode.trace("screen max fps \(screen.maximumFramesPerSecond)")
+                }
                 display.attach(metalLayer)
                 loop = RenderLoop(layer: metalLayer, display: display, viewport: viewport)
                 loop?.resize(drawableSize, scale: traitCollection.displayScale)
@@ -71,8 +74,15 @@ private nonisolated final class RenderLoop: NSObject, CAMetalDisplayLinkDelegate
         var drawableSize = CGSize.zero
         var scale: CGFloat = 1
         var applied = CGSize.zero
+        var lastDraw: CFTimeInterval = 0
+        var previousTarget: CFTimeInterval = 0
+        var ticks: [Double] = []
+        var leads: [Double] = []
         var runLoop: CFRunLoop?
     }
+
+    private static let idleGrace: CFTimeInterval = 0.25
+    private static let measuring = BenchMode.current != nil
 
     private let layer: CAMetalLayer
     private let display: RemoteDisplay
@@ -149,29 +159,55 @@ private nonisolated final class RenderLoop: NSObject, CAMetalDisplayLinkDelegate
         }
     }
 
+    private func measure(_ link: CAMetalDisplayLink, target: CFTimeInterval) {
+        let now = CACurrentMediaTime()
+        let report = state.withLock { state -> (ticks: [Double], leads: [Double])? in
+            if state.previousTarget > 0 { state.ticks.append((target - state.previousTarget) * 1000) }
+            state.previousTarget = target
+            state.leads.append((target - now) * 1000)
+            guard state.leads.count >= 600 else { return nil }
+            defer {
+                state.ticks.removeAll(keepingCapacity: true)
+                state.leads.removeAll(keepingCapacity: true)
+            }
+            return (state.ticks, state.leads)
+        }
+        guard let report else { return }
+        func median(_ values: [Double]) -> Double { values.isEmpty ? 0 : values.sorted()[values.count / 2] }
+        let info = ProcessInfo.processInfo
+        BenchMode.trace(
+            "link tick p50 \(median(report.ticks).formatted(.number.precision(.fractionLength(2)))) ms"
+                + " lead p50 \(median(report.leads).formatted(.number.precision(.fractionLength(2)))) ms"
+                + " latency \(link.preferredFrameLatency) range \(link.preferredFrameRateRange.minimum)"
+                + " lowPower \(info.isLowPowerModeEnabled) thermal \(info.thermalState.rawValue)")
+    }
+
     func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
         let time = update.targetPresentationTimestamp
+        if Self.measuring { measure(link, target: time) }
         let moving = viewport.isMoving(at: time)
-        let frame = state.withLock { state -> (draw: Bool, scale: CGFloat, size: CGSize?) in
+        let frame = state.withLock { state -> (draw: Bool, pause: Bool, scale: CGFloat, size: CGSize?) in
             let draw = state.dirty || moving
             state.dirty = false
             guard draw else {
-                state.paused = true
-                return (false, state.scale, nil)
+                let pause = time - state.lastDraw > Self.idleGrace
+                if pause { state.paused = true }
+                return (false, pause, state.scale, nil)
             }
+            state.lastDraw = time
             let resize = state.drawableSize != state.applied && state.drawableSize != .zero ? state.drawableSize : nil
             if let resize {
                 state.applied = resize
                 state.dirty = true
             }
-            return (true, state.scale, resize)
+            return (true, false, state.scale, resize)
         }
         guard frame.draw else {
-            link.isPaused = true
+            if frame.pause { link.isPaused = true }
             return
         }
         if display.hasScreen {
-            display.draw(to: update.drawable, scale: frame.scale) { [viewport] canvas in
+            display.draw(to: update.drawable, scale: frame.scale, target: time) { [viewport] canvas in
                 viewport.placement(at: time, canvas: canvas)
             }
         }

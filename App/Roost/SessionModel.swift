@@ -155,7 +155,16 @@ final class SessionModel: Identifiable {
     @ObservationIgnored private var attempts = 0
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
-    init(title: String, address: String, port: UInt16, username: String, password: String, highPerformance: Bool) {
+    @ObservationIgnored private let bench: BenchMode?
+    @ObservationIgnored private let probe: PatternProbe?
+    @ObservationIgnored private var benchTask: Task<Void, Never>?
+
+    init(
+        title: String, address: String, port: UInt16, username: String, password: String, highPerformance: Bool,
+        bench: BenchMode? = nil
+    ) {
+        self.bench = bench
+        probe = bench.map { _ in PatternProbe() }
         self.title = title
         wantsHighPerformance = highPerformance
         useHighPerformance = highPerformance
@@ -166,6 +175,7 @@ final class SessionModel: Identifiable {
         self.password = password
         display = try? RemoteDisplay()
         display?.setCursor(.dot)
+        display?.attachProbe(probe)
         pictureInPicture.onStart = { [weak self] in self?.refresh() }
         display?.onLostUpdates { [weak self] in
             Task { @MainActor in self?.refresh() }
@@ -227,6 +237,7 @@ final class SessionModel: Identifiable {
     }
 
     func close() {
+        benchTask?.cancel()
         disconnect()
         onClose?()
     }
@@ -499,6 +510,34 @@ final class SessionModel: Identifiable {
         backgroundTask = .invalid
     }
 
+    private func startBenchIfNeeded() {
+        guard let bench, let probe, benchTask == nil else { return }
+        let path = isHighPerformance ? "hp" : "vnc"
+        let note = path == bench.path ? "duo" : "duo, fell back from \(bench.path)"
+        BenchMode.trace("connected path=\(path) requested=\(bench.path) size=\(remoteSize)")
+        benchTask = Task { [weak self] in
+            let input = BenchInput(
+                press: { point in await MainActor.run { self?.send { await $0.press(point) } } },
+                release: { point in await MainActor.run { self?.send { await $0.release(point) } } })
+            let report = await BenchRunner.run(
+                probe: probe, path: path, note: note, clicks: bench.clicks, idleSeconds: bench.idleSeconds,
+                input: input,
+                log: { line in
+                    BenchMode.trace(line)
+                    if line.contains("miss cells") { BenchMode.dump(probe.latestTiles, label: line) }
+                })
+            guard let self else { return }
+            if let report {
+                BenchMode.save(report)
+                BenchMode.logger.notice("\(report.summary, privacy: .public)")
+                self.error = SessionError(title: "Bench finished", message: report.summary)
+            } else {
+                BenchMode.trace("bench failed \(probe.diagnostics) frames=\(self.frameCount)")
+                self.error = SessionError(title: "Bench failed", message: "The frame counter wasn't found on the Mac.")
+            }
+        }
+    }
+
     private func handle(_ event: RFBEvent) {
         switch event {
         case .resizeSupported:
@@ -514,6 +553,7 @@ final class SessionModel: Identifiable {
             networkDeadline = nil
             attempts = 0
             phase = .connected
+            startBenchIfNeeded()
         case .update(let update):
             frameCount += 1
             pictureInPicture.apply(update)
@@ -541,8 +581,10 @@ final class SessionModel: Identifiable {
             networkDeadline = nil
             attempts = 0
             phase = .connected
+            startBenchIfNeeded()
         case .canvas(let width, let height):
             let size = CGSize(width: width, height: height)
+            if bench != nil { BenchMode.trace("hp canvas \(width)x\(height)") }
             let old = remoteSize
             remoteSize = size
             if !everConnected || pointer == .zero {
@@ -570,6 +612,7 @@ final class SessionModel: Identifiable {
 
     private func fail(_ message: String) {
         let title = phase == .connected ? "Disconnected" : "Can't Connect"
+        if bench != nil { BenchMode.trace("\(title): \(message)") }
         phase = .disconnected
         error = SessionError(title: title, message: message)
     }

@@ -56,7 +56,14 @@ struct HostListView: View {
                 }
             }
             .animation(.spring(duration: 0.3, bounce: 0), value: nearby.macs)
-            .onAppear { nearby.start() }
+            .onAppear {
+                nearby.start()
+                if let bench = BenchMode.current, session == nil,
+                    let host = hosts.first(where: { bench.host == nil || $0.name == bench.host })
+                {
+                    connect(host, bench: bench)
+                }
+            }
             .onDisappear { nearby.stop() }
             .onChange(of: requests.pending, initial: true) { _, id in
                 guard let id, let host = hosts.first(where: { $0.keychainAccount == id }) else { return }
@@ -107,17 +114,20 @@ struct HostListView: View {
         }
     }
 
-    private func connect(_ host: SavedHost) {
+    private func connect(_ host: SavedHost, bench: BenchMode? = nil) {
+        if let bench { BenchMode.trace("connect \(bench.path) to \(host.name)") }
         guard let password = Keychain.password(for: host.keychainAccount) else {
+            if bench != nil { BenchMode.trace("no saved password") }
             editing = HostDraft(host)
             return
         }
         host.lastConnected = .now
         let model = SessionModel(
             title: host.name, address: host.address, port: UInt16(clamping: host.port),
-            username: host.username, password: password, highPerformance: host.highPerformance
+            username: host.username, password: password,
+            highPerformance: bench.map { $0.path == "hp" } ?? host.highPerformance, bench: bench
         )
-        model.onHighPerformanceChange = { host.highPerformance = $0 }
+        if bench == nil { model.onHighPerformanceChange = { host.highPerformance = $0 } }
         model.onClose = { session = nil }
         session = model
         model.connect()

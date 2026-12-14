@@ -70,6 +70,7 @@ public final class RemoteDisplay: Sendable {
         var uploads: [Upload]
         var staging: [Owned<MTLBuffer>]
         var cursor: RemoteCursor??
+        var probeMark = 0
         var isEmpty: Bool { tiles.isEmpty && uploads.isEmpty && cursor == nil }
     }
 
@@ -80,6 +81,8 @@ public final class RemoteDisplay: Sendable {
     private let attachedLayers = Mutex<[ObjectIdentifier: Int]>([:])
     private let changed = Mutex<ChangeHandler?>(nil)
     private let lost = Mutex<(@Sendable () -> Void)?>(nil)
+    private let probe = Mutex<PatternProbe?>(nil)
+    private let flushedUnseen = Mutex(false)
 
     private static let stagingChunk = 8 << 20
     private static let stagingFlushThreshold = 64 << 20
@@ -112,6 +115,10 @@ public final class RemoteDisplay: Sendable {
 
     public func removeOnChange(owner: AnyObject) {
         changed.withLock { if $0?.isOwned(by: owner) == true { $0 = nil } }
+    }
+
+    public func attachProbe(_ probe: PatternProbe?) {
+        self.probe.withLock { $0 = probe }
     }
 
     public func onLostUpdates(_ handler: (@Sendable () -> Void)?) {
@@ -167,7 +174,9 @@ public final class RemoteDisplay: Sendable {
     public func apply(_ update: FrameUpdate) {
         let signpost = roostSignposter.beginInterval("Upload rects")
         defer { roostSignposter.endInterval("Upload rects", signpost) }
+        let probe = probe.withLock { $0 }
         let overflow = inbox.withLock { inbox -> Bool in
+            defer { probe?.observe(update) }
             resize(&inbox, width: update.width, height: update.height)
             guard inbox.canvas.width > 0 else { return false }
             for rect in update.rects where rect.width > 0 && rect.height > 0 {
@@ -190,7 +199,9 @@ public final class RemoteDisplay: Sendable {
 
     public func drawTiles(_ tiles: [Tile], canvasWidth: Int, canvasHeight: Int) {
         guard !tiles.isEmpty else { return }
+        let probe = probe.withLock { $0 }
         inbox.withLock { inbox in
+            defer { probe?.observe(tiles: tiles, canvasWidth: canvasWidth, canvasHeight: canvasHeight) }
             resize(&inbox, width: canvasWidth, height: canvasHeight)
             guard inbox.canvas.width > 0 else { return }
             for tile in tiles where tile.row < canvasHeight { inbox.tiles[tile.row] = tile.pixelBuffer }
@@ -238,7 +249,7 @@ public final class RemoteDisplay: Sendable {
         return (buffer, 0)
     }
 
-    private func takeBatch() -> Batch? {
+    private func takeBatch(probe: PatternProbe? = nil) -> Batch? {
         inbox.withLock { inbox in
             guard !inbox.suspended else { return nil }
             let batch = Batch(
@@ -246,7 +257,8 @@ public final class RemoteDisplay: Sendable {
                 tiles: inbox.tiles.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
                 uploads: inbox.uploads,
                 staging: inbox.staging,
-                cursor: inbox.cursor
+                cursor: inbox.cursor,
+                probeMark: probe?.watermark ?? 0
             )
             inbox.tiles.removeAll(keepingCapacity: true)
             inbox.uploads.removeAll(keepingCapacity: true)
@@ -273,14 +285,31 @@ public final class RemoteDisplay: Sendable {
         if report { lost.withLock { $0 }?() }
     }
 
-    public func draw(to drawable: CAMetalDrawable, scale: CGFloat, placement: (CGSize) -> Placement) {
+    public func draw(
+        to drawable: CAMetalDrawable, scale: CGFloat, target: CFTimeInterval = 0, placement: (CGSize) -> Placement
+    ) {
+        let started = CACurrentMediaTime()
         let signpost = roostSignposter.beginInterval("Draw")
         defer { roostSignposter.endInterval("Draw", signpost) }
         let drawable = Owned(drawable)
+        let probe = probe.withLock { $0 }
         renderer.withLock { renderer in
-            guard let batch = takeBatch() else { return }
+            guard let batch = takeBatch(probe: probe) else { return }
+            let flushed = flushedUnseen.withLock { unseen in
+                defer { unseen = false }
+                return unseen
+            }
+            if let probe, !batch.isEmpty || flushed {
+                let mark = batch.probeMark
+                drawable.value.addPresentedHandler { presented in
+                    probe.presented(upTo: mark, at: presented.presentedTime)
+                    probe.noteStages(started: started, target: target, presented: presented.presentedTime)
+                }
+            }
             let canvas = CGSize(width: batch.canvas.width, height: batch.canvas.height)
-            settle(renderer.present(batch, into: drawable.value, scale: scale, placement: placement(canvas)))
+            let result = renderer.present(batch, into: drawable.value, scale: scale, placement: placement(canvas))
+            if flushed, result.dropped { flushedUnseen.withLock { $0 = true } }
+            settle(result)
         }
     }
 
@@ -294,6 +323,7 @@ public final class RemoteDisplay: Sendable {
         guard !parked else { return }
         renderer.withLock { renderer in
             guard let batch = takeBatch(), !batch.isEmpty else { return }
+            flushedUnseen.withLock { $0 = true }
             settle(renderer.submit(batch, into: nil, scale: 1, placement: nil))
         }
     }
