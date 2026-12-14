@@ -21,6 +21,13 @@ public final class PatternProbe: Sendable {
 
     enum Pixel: Int { case magenta, dark, light, other }
 
+    typealias Bounds = (minX: Int, minY: Int, maxX: Int, maxY: Int)
+
+    struct Band {
+        var bounds: Bounds
+        var hits: Int
+    }
+
     struct State {
         var canvas = (width: 0, height: 0)
         var box: CGRect?
@@ -32,11 +39,13 @@ public final class PatternProbe: Sendable {
         var misses = 0
         var updates = 0
         var tally = [0, 0, 0, 0]
+        var bands: [Int: Band] = [:]
         var format = ""
 
         mutating func reset(width: Int, height: Int) {
             canvas = (width, height)
             box = nil
+            bands = [:]
             cells = [Bool?](repeating: nil, count: cells.count)
             misses = 0
         }
@@ -115,7 +124,7 @@ public final class PatternProbe: Sendable {
         (index % BenchPattern.columns, index / BenchPattern.columns)
     }
 
-    private static func validate(_ bounds: (minX: Int, minY: Int, maxX: Int, maxY: Int), hits: Int) -> CGRect? {
+    private static func validate(_ bounds: Bounds, hits: Int) -> CGRect? {
         let step = CGFloat(scanStep)
         let box = CGRect(
             x: CGFloat(bounds.minX) - step / 2, y: CGFloat(bounds.minY) - step / 2,
@@ -171,25 +180,35 @@ public final class PatternProbe: Sendable {
             if s.canvas != (canvasWidth, canvasHeight) { s.reset(width: canvasWidth, height: canvasHeight) }
             s.updates += 1
             if s.box == nil {
-                var bounds = (minX: Int.max, minY: Int.max, maxX: Int.min, maxY: Int.min)
-                var hits = 0
                 for tile in tiles {
                     s.format = Self.describe(tile)
+                    var band = Band(bounds: (Int.max, Int.max, Int.min, Int.min), hits: 0)
                     Self.read(tile, canvasWidth: canvasWidth, canvasHeight: canvasHeight) { frame, pixel in
                         for y in stride(from: Int(frame.minY), to: Int(frame.maxY), by: Self.scanStep) {
                             for x in stride(from: 0, to: Int(frame.maxX), by: Self.scanStep) {
                                 let kind = pixel(x, y)
                                 s.tally[kind.rawValue] += 1
                                 guard kind == .magenta else { continue }
-                                hits += 1
-                                bounds = (
-                                    min(bounds.minX, x), min(bounds.minY, y), max(bounds.maxX, x), max(bounds.maxY, y)
+                                band.hits += 1
+                                band.bounds = (
+                                    min(band.bounds.minX, x), min(band.bounds.minY, y), max(band.bounds.maxX, x),
+                                    max(band.bounds.maxY, y)
                                 )
                             }
                         }
                     }
+                    s.bands[tile.row] = band.hits > 0 ? band : nil
                 }
-                if hits > 0 { s.box = Self.validate(bounds, hits: hits) }
+                let hits = s.bands.values.reduce(0) { $0 + $1.hits }
+                if hits > 0 {
+                    let bounds = s.bands.values.reduce((Int.max, Int.max, Int.min, Int.min) as Bounds) {
+                        (
+                            min($0.minX, $1.bounds.minX), min($0.minY, $1.bounds.minY),
+                            max($0.maxX, $1.bounds.maxX), max($0.maxY, $1.bounds.maxY)
+                        )
+                    }
+                    s.box = Self.validate(bounds, hits: hits)
+                }
             }
             guard let box = s.box else { return }
             var touched = false

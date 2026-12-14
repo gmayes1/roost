@@ -113,6 +113,20 @@ import Testing
         #expect(snapshot.clicks.map(\.value) == [3])
     }
 
+    @Test func `Finds the pattern when HP sends one band per update`() throws {
+        let probe = PatternProbe()
+        let (w, h) = (960, 640)
+        let frame = shades(counter: 77, clicks: 5, origin: (200, 150), scale: 1, width: w, height: h)
+        for rows in [0..<160, 160..<320, 320..<480, 480..<640] {
+            probe.observe(tiles: [try tile(frame, width: w, rows: rows)], canvasWidth: w, canvasHeight: h)
+        }
+        let next = shades(counter: 78, clicks: 5, origin: (200, 150), scale: 1, width: w, height: h)
+        probe.observe(tiles: [try tile(next, width: w, rows: 160..<320)], canvasWidth: w, canvasHeight: h)
+        let snapshot = probe.snapshot()
+        #expect(snapshot.box != nil)
+        #expect(snapshot.counters.last?.value == 78)
+    }
+
     @Test func `Rates count skipped frames`() throws {
         let marks = [0, 1, 2, 4, 5].enumerated().map {
             PatternProbe.Mark(value: $0.element, time: Double($0.offset) / 60, sequence: $0.offset)
