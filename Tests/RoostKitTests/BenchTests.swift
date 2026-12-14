@@ -121,4 +121,22 @@ import Testing
         #expect(rate.skippedFrames == 1)
         #expect(rate.distinctFrames == 5)
     }
+
+    @Test func `A counter misread does not inflate the source rate`() throws {
+        let marks = [10, 11, 9, 12, 13].enumerated().map {
+            PatternProbe.Mark(value: $0.element, time: Double($0.offset) / 60, sequence: $0.offset)
+        }
+        let rate = try #require(BenchReport.rate(marks, from: 0, to: 1))
+        #expect(rate.misreads == 1)
+        #expect(rate.sourceFPS < 61)
+    }
+
+    @Test func `The counter wraps at 16 bits`() throws {
+        let marks = [65534, 65535, 0, 1].enumerated().map {
+            PatternProbe.Mark(value: $0.element, time: Double($0.offset) / 60, sequence: $0.offset)
+        }
+        let rate = try #require(BenchReport.rate(marks, from: 0, to: 1))
+        #expect(rate.misreads == 0)
+        #expect(rate.skippedFrames == 0)
+    }
 }

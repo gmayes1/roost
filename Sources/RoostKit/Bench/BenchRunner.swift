@@ -29,6 +29,7 @@ public struct BenchReport: Codable, Sendable {
         public var receivedFPS: Double
         public var sourceFPS: Double
         public var skippedFrames: Int
+        public var misreads: Int
         public var perSecond: [Int]
         public var intervalMS: Spread?
     }
@@ -85,13 +86,20 @@ public struct BenchReport: Codable, Sendable {
         guard window.count >= 2, let first = window.first, let last = window.last else { return nil }
         let modulus = 1 << BenchPattern.counterBits
         var skipped = 0
+        var misreads = 0
         var span = 0
         var intervals: [Double] = []
+        var previous = first.value
         for (a, b) in zip(window, window.dropFirst()) {
-            let step = (b.value - a.value + modulus) % modulus
-            span += step
-            if step > 1, step < modulus / 2 { skipped += step - 1 }
             intervals.append((b.time - a.time) * 1000)
+            let step = (b.value - previous + modulus) % modulus
+            guard step < modulus / 2 else {
+                misreads += 1
+                continue
+            }
+            previous = b.value
+            span += step
+            if step > 1 { skipped += step - 1 }
         }
         let seconds = end - start
         var buckets = [Int](repeating: 0, count: max(1, Int(seconds.rounded(.up))))
@@ -99,7 +107,7 @@ public struct BenchReport: Codable, Sendable {
         let elapsed = last.time - first.time
         return Rate(
             seconds: seconds, distinctFrames: window.count, receivedFPS: Double(window.count - 1) / elapsed,
-            sourceFPS: Double(span) / elapsed, skippedFrames: skipped, perSecond: buckets,
+            sourceFPS: Double(span) / elapsed, skippedFrames: skipped, misreads: misreads, perSecond: buckets,
             intervalMS: spread(intervals))
     }
 }
