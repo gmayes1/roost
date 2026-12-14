@@ -20,6 +20,21 @@ nonisolated struct BenchMode: Sendable {
 
     static let logger = Logger(subsystem: "com.maderastudios.roost", category: "bench")
 
+    static func trace(_ line: String) {
+        logger.notice("\(line, privacy: .public)")
+        let folder = URL.documentsDirectory.appending(path: "bench")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "trace.log")
+        let entry = Data("\(Date.now.formatted(.iso8601)) \(line)\n".utf8)
+        if let handle = try? FileHandle(forWritingTo: file) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: entry)
+        } else {
+            try? entry.write(to: file)
+        }
+    }
+
     static func save(_ report: BenchReport) {
         let folder = URL.documentsDirectory.appending(path: "bench")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

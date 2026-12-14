@@ -115,7 +115,9 @@ struct HostListView: View {
     }
 
     private func connect(_ host: SavedHost, bench: BenchMode? = nil) {
+        if let bench { BenchMode.trace("connect \(bench.path) to \(host.name)") }
         guard let password = Keychain.password(for: host.keychainAccount) else {
+            if bench != nil { BenchMode.trace("no saved password") }
             editing = HostDraft(host)
             return
         }

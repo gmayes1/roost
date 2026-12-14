@@ -68,10 +68,25 @@ final class PatternView: NSView {
 
 @MainActor
 final class Delegate: NSObject, NSApplicationDelegate {
-    var window: NSPanel?
+    var windows: [NSPanel] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let screen = NSScreen.main ?? NSScreen.screens[0]
+        place()
+        Task {
+            for await _ in NotificationCenter.default.notifications(
+                named: NSApplication.didChangeScreenParametersNotification)
+            {
+                place()
+            }
+        }
+    }
+
+    func place() {
+        for window in windows { window.orderOut(nil) }
+        windows = NSScreen.screens.map(window(on:))
+    }
+
+    func window(on screen: NSScreen) -> NSPanel {
         let size = BenchPattern.size
         let visible = screen.visibleFrame
         let origin = NSPoint(x: visible.minX + 40, y: visible.maxY - 40 - size.height)
@@ -84,7 +99,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         window.hasShadow = false
         window.contentView = PatternView(frame: NSRect(origin: .zero, size: size))
         window.orderFrontRegardless()
-        self.window = window
+        return window
     }
 }
 

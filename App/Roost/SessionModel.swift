@@ -514,6 +514,7 @@ final class SessionModel: Identifiable {
         guard let bench, let probe, benchTask == nil else { return }
         let path = isHighPerformance ? "hp" : "vnc"
         let note = path == bench.path ? "duo" : "duo, fell back from \(bench.path)"
+        BenchMode.trace("connected path=\(path) requested=\(bench.path) size=\(remoteSize)")
         benchTask = Task { [weak self] in
             let input = BenchInput(
                 press: { point in await MainActor.run { self?.send { await $0.press(point) } } },
@@ -527,6 +528,7 @@ final class SessionModel: Identifiable {
                 BenchMode.logger.notice("\(report.summary, privacy: .public)")
                 self.error = SessionError(title: "Bench finished", message: report.summary)
             } else {
+                BenchMode.trace("bench failed \(probe.diagnostics) frames=\(self.frameCount)")
                 self.error = SessionError(title: "Bench failed", message: "The frame counter wasn't found on the Mac.")
             }
         }
@@ -578,6 +580,7 @@ final class SessionModel: Identifiable {
             startBenchIfNeeded()
         case .canvas(let width, let height):
             let size = CGSize(width: width, height: height)
+            if bench != nil { BenchMode.trace("hp canvas \(width)x\(height)") }
             let old = remoteSize
             remoteSize = size
             if !everConnected || pointer == .zero {
@@ -605,6 +608,7 @@ final class SessionModel: Identifiable {
 
     private func fail(_ message: String) {
         let title = phase == .connected ? "Disconnected" : "Can't Connect"
+        if bench != nil { BenchMode.trace("\(title): \(message)") }
         phase = .disconnected
         error = SessionError(title: title, message: message)
     }

@@ -30,6 +30,7 @@ public final class PatternProbe: Sendable {
         var presented: [Mark] = []
         var sequence = 0
         var misses = 0
+        var updates = 0
 
         mutating func reset(width: Int, height: Int) {
             canvas = (width, height)
@@ -56,6 +57,12 @@ public final class PatternProbe: Sendable {
     }
 
     public var box: CGRect? { state.withLock { $0.box } }
+
+    public var diagnostics: String {
+        state.withLock {
+            "updates=\($0.updates) canvas=\($0.canvas.width)x\($0.canvas.height) box=\($0.box.map { "\($0)" } ?? "none") counters=\($0.counters.count) clicks=\($0.clicks.count) misses=\($0.misses)"
+        }
+    }
 
     public var hasCounter: Bool { state.withLock { !$0.counters.isEmpty } }
 
@@ -123,6 +130,7 @@ public final class PatternProbe: Sendable {
         let now = CACurrentMediaTime()
         state.withLock { s in
             if s.canvas != (update.width, update.height) { s.reset(width: update.width, height: update.height) }
+            s.updates += 1
             var touched = false
             for rect in update.rects where rect.width > 0 && rect.height > 0 {
                 do {
@@ -159,6 +167,7 @@ public final class PatternProbe: Sendable {
         let now = CACurrentMediaTime()
         state.withLock { s in
             if s.canvas != (canvasWidth, canvasHeight) { s.reset(width: canvasWidth, height: canvasHeight) }
+            s.updates += 1
             if s.box == nil {
                 var bounds = (minX: Int.max, minY: Int.max, maxX: Int.min, maxY: Int.min)
                 var hits = 0
