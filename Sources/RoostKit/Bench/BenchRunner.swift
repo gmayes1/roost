@@ -36,6 +36,7 @@ public struct BenchReport: Codable, Sendable {
 
     public struct Click: Codable, Sendable {
         public var index: Int
+        public var sent: Date?
         public var decodedMS: Double?
         public var presentedMS: Double?
     }
@@ -150,6 +151,7 @@ public enum BenchRunner {
             let before = probe.lastClick ?? -1
             let expected = (before + 1) % (1 << BenchPattern.clickBits)
             let point = BenchPattern.target(in: current)
+            let sentAt = Date.now
             let sent = CACurrentMediaTime()
             await input.press(point)
             var decoded: PatternProbe.Mark?
@@ -180,9 +182,11 @@ public enum BenchRunner {
                 if decoded.value != expected { log("click \(index): expected \(expected) saw \(decoded.value)") }
             } else {
                 misses += 1
+                log("click \(index) miss cells \(probe.cellReport(now: CACurrentMediaTime()))")
             }
             let decodedMS = decoded.map { ($0.time - sent) * 1000 }
-            results.append(BenchReport.Click(index: index, decodedMS: decodedMS, presentedMS: presentedMS))
+            results.append(
+                BenchReport.Click(index: index, sent: sentAt, decodedMS: decodedMS, presentedMS: presentedMS))
             log("click \(index) decoded \(decodedMS.map { String(format: "%.1f", $0) } ?? "miss") ms")
             try? await Task.sleep(for: .milliseconds(Int.random(in: 150...350)))
         }

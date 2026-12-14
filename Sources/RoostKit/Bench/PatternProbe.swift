@@ -32,6 +32,8 @@ public final class PatternProbe: Sendable {
         var canvas = (width: 0, height: 0)
         var box: CGRect?
         var cells = [Bool?](repeating: nil, count: BenchPattern.columns * 3)
+        var cellTimes = [Double](repeating: 0, count: BenchPattern.columns * 3)
+        var cellRejects = [Int](repeating: 0, count: BenchPattern.columns * 3)
         var counters: [Mark] = []
         var clicks: [Mark] = []
         var presented: [Mark] = []
@@ -72,6 +74,16 @@ public final class PatternProbe: Sendable {
     public var diagnostics: String {
         state.withLock {
             "updates=\($0.updates) canvas=\($0.canvas.width)x\($0.canvas.height) box=\($0.box.map { "\($0)" } ?? "none") counters=\($0.counters.count) clicks=\($0.clicks.count) misses=\($0.misses) format=\($0.format) magenta/dark/light/other=\($0.tally.map(String.init).joined(separator: "/"))"
+        }
+    }
+
+    public func cellReport(now: Double) -> String {
+        state.withLock { s in
+            (0..<Self.cellCount).map { index in
+                let bit = s.cells[index].map { $0 ? "1" : "0" } ?? "?"
+                let age = s.cellTimes[index] > 0 ? Int((now - s.cellTimes[index]) * 1000) : -1
+                return "\(bit)/\(age)/\(s.cellRejects[index])"
+            }.joined(separator: " ")
         }
     }
 
@@ -167,7 +179,7 @@ public final class PatternProbe: Sendable {
                     }
                     guard let box = s.box else { continue }
                     let frame = CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height)
-                    if Self.sample(&s, box: box, inside: frame, read: pixel) { touched = true }
+                    if Self.sample(&s, box: box, inside: frame, at: now, read: pixel) { touched = true }
                 }
             }
             if touched { Self.decode(&s, at: now) }
@@ -214,7 +226,7 @@ public final class PatternProbe: Sendable {
             var touched = false
             for tile in tiles {
                 Self.read(tile, canvasWidth: canvasWidth, canvasHeight: canvasHeight) { frame, pixel in
-                    if Self.sample(&s, box: box, inside: frame, read: pixel) { touched = true }
+                    if Self.sample(&s, box: box, inside: frame, at: now, read: pixel) { touched = true }
                 }
             }
             if touched { Self.decode(&s, at: now) }
@@ -261,7 +273,7 @@ public final class PatternProbe: Sendable {
     }
 
     private static func sample(
-        _ s: inout State, box: CGRect, inside frame: CGRect, read: (Int, Int) -> Pixel
+        _ s: inout State, box: CGRect, inside frame: CGRect, at time: Double, read: (Int, Int) -> Pixel
     ) -> Bool {
         var touched = false
         for index in 0..<cellCount {
@@ -270,9 +282,14 @@ public final class PatternProbe: Sendable {
             guard frame.contains(center) else { continue }
             touched = true
             switch read(Int(center.x), Int(center.y)) {
-            case .light: s.cells[index] = true
-            case .dark: s.cells[index] = false
+            case .light:
+                s.cells[index] = true
+                s.cellTimes[index] = time
+            case .dark:
+                s.cells[index] = false
+                s.cellTimes[index] = time
             case .magenta, .other:
+                s.cellRejects[index] += 1
                 s.misses += 1
                 if s.misses > 60 { s.reset(width: s.canvas.width, height: s.canvas.height) }
                 return false

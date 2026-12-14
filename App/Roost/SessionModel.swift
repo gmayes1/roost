@@ -521,7 +521,7 @@ final class SessionModel: Identifiable {
                 release: { point in await MainActor.run { self?.send { await $0.release(point) } } })
             let report = await BenchRunner.run(
                 probe: probe, path: path, note: note, clicks: bench.clicks, idleSeconds: bench.idleSeconds,
-                input: input, log: { BenchMode.logger.notice("\($0, privacy: .public)") })
+                input: input, log: { BenchMode.trace($0) })
             guard let self else { return }
             if let report {
                 BenchMode.save(report)
