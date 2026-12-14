@@ -154,6 +154,15 @@ import Testing
         #expect(rate.sourceFPS > 55)
     }
 
+    @Test func `Decode to present pairs each frame with the first draw that included it`() throws {
+        let decoded = [1, 2, 3].map { PatternProbe.Mark(value: $0, time: Double($0) * 0.016, sequence: $0) }
+        let presented = [2, 3].map { PatternProbe.Mark(value: 0, time: Double($0) * 0.016 + 0.02, sequence: $0) }
+        let gap = try #require(BenchReport.decodeToPresent(decoded, presented, from: 0, to: 1))
+        #expect(gap.count == 3)
+        #expect(abs(gap.p50 - 20) < 0.001)
+        #expect(abs(gap.max - 36) < 0.001)
+    }
+
     @Test func `The counter wraps at 16 bits`() throws {
         let marks = [65534, 65535, 0, 1].enumerated().map {
             PatternProbe.Mark(value: $0.element, time: Double($0.offset) / 60, sequence: $0.offset)

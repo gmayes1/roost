@@ -50,6 +50,8 @@ public struct BenchReport: Codable, Sendable {
     public var clicks: [Click]
     public var decodedMS: Spread?
     public var presentedMS: Spread?
+    public var decodeToPresentMS: Spread?
+    public var presentIntervalMS: Spread?
     public var misses: Int
 
     public var summary: String {
@@ -65,6 +67,11 @@ public struct BenchReport: Codable, Sendable {
                 "interactive fps \(f(interactive.receivedFPS)) of source \(f(interactive.sourceFPS)), skipped \(interactive.skippedFrames)"
             )
         }
+        if let gap = decodeToPresentMS {
+            lines.append(
+                "decoded→presented p50 \(f(gap.p50)) p95 \(f(gap.p95)) ms, present interval p50 \(f(presentIntervalMS?.p50)) ms"
+            )
+        }
         lines.append(
             "touch→decoded p50 \(f(decodedMS?.p50)) p95 \(f(decodedMS?.p95)) max \(f(decodedMS?.max)) ms (n=\(decodedMS?.count ?? 0), misses \(misses))"
         )
@@ -73,6 +80,24 @@ public struct BenchReport: Codable, Sendable {
                 "touch→presented p50 \(f(presentedMS.p50)) p95 \(f(presentedMS.p95)) max \(f(presentedMS.max)) ms")
         }
         return lines.joined(separator: "\n")
+    }
+
+    static func decodeToPresent(
+        _ decoded: [PatternProbe.Mark], _ presented: [PatternProbe.Mark], from start: Double, to end: Double
+    ) -> Spread? {
+        var gaps: [Double] = []
+        var cursor = presented.startIndex
+        for mark in decoded where mark.time >= start && mark.time < end {
+            while cursor < presented.endIndex, presented[cursor].sequence < mark.sequence { cursor += 1 }
+            guard cursor < presented.endIndex else { break }
+            gaps.append((presented[cursor].time - mark.time) * 1000)
+        }
+        return spread(gaps)
+    }
+
+    static func intervals(_ marks: [PatternProbe.Mark], from start: Double, to end: Double) -> Spread? {
+        let window = marks.filter { $0.time >= start && $0.time < end }
+        return spread(zip(window, window.dropFirst()).map { ($1.time - $0.time) * 1000 })
     }
 
     static func spread(_ values: [Double]) -> Spread? {
@@ -193,7 +218,8 @@ public enum BenchRunner {
             try? await Task.sleep(for: .milliseconds(Int.random(in: 150...350)))
         }
         let interactiveEnd = CACurrentMediaTime()
-        let counters = probe.snapshot().counters
+        let snapshot = probe.snapshot()
+        let counters = snapshot.counters
         let presented = results.compactMap(\.presentedMS)
         return BenchReport(
             path: path, note: note, started: Date(timeIntervalSinceNow: idleStart - CACurrentMediaTime()),
@@ -201,6 +227,10 @@ public enum BenchRunner {
             idle: BenchReport.rate(counters, from: idleStart, to: idleEnd),
             interactive: BenchReport.rate(counters, from: interactiveStart, to: interactiveEnd),
             clicks: results, decodedMS: BenchReport.spread(results.compactMap(\.decodedMS)),
-            presentedMS: BenchReport.spread(presented), misses: misses)
+            presentedMS: BenchReport.spread(presented),
+            decodeToPresentMS: BenchReport.decodeToPresent(
+                counters, snapshot.presented, from: interactiveStart, to: interactiveEnd),
+            presentIntervalMS: BenchReport.intervals(snapshot.presented, from: interactiveStart, to: interactiveEnd),
+            misses: misses)
     }
 }
