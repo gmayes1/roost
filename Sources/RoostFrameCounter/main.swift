@@ -68,16 +68,16 @@ final class PatternView: NSView {
 
 @MainActor
 final class Delegate: NSObject, NSApplicationDelegate {
-    var window: NSWindow?
+    var window: NSPanel?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let screen = NSScreen.main ?? NSScreen.screens[0]
         let size = BenchPattern.size
         let visible = screen.visibleFrame
         let origin = NSPoint(x: visible.minX + 40, y: visible.maxY - 40 - size.height)
-        let window = NSWindow(
-            contentRect: NSRect(origin: origin, size: size), styleMask: [.borderless], backing: .buffered,
-            defer: false)
+        let window = NSPanel(
+            contentRect: NSRect(origin: origin, size: size), styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered, defer: false)
         window.level = .floating
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
         window.isOpaque = true
