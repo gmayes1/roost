@@ -5,6 +5,7 @@ import os
 nonisolated struct BenchMode: Sendable {
     let path: String
     let host: String?
+    let address: String?
     let clicks: Int
     let idleSeconds: Double
 
@@ -14,7 +15,8 @@ nonisolated struct BenchMode: Sendable {
         let clicks = defaults.integer(forKey: "RoostBenchClicks")
         let idle = defaults.double(forKey: "RoostBenchIdle")
         return BenchMode(
-            path: path, host: defaults.string(forKey: "RoostBenchHost"), clicks: clicks > 0 ? clicks : 40,
+            path: path, host: defaults.string(forKey: "RoostBenchHost"),
+            address: defaults.string(forKey: "RoostBenchAddress"), clicks: clicks > 0 ? clicks : 40,
             idleSeconds: idle > 0 ? idle : 10)
     }()
 

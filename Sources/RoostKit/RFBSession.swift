@@ -99,12 +99,14 @@ public actor RFBSession {
     private var needsFullUpload = true
     private var loop: Task<Void, Never>?
     private let display: RemoteDisplay?
+    private let pipelined: Bool
 
     public init(
         host: String, port: UInt16, credentials: RFBCredentials, originalSize: (width: Int, height: Int)? = nil,
-        display: RemoteDisplay? = nil
+        display: RemoteDisplay? = nil, pipelined: Bool = true
     ) {
         self.display = display
+        self.pipelined = pipelined
         transport = Transport(host: host, port: port)
         self.credentials = credentials
         self.originalSize = originalSize.map { ($0.width, $0.height) }
@@ -216,8 +218,9 @@ public actor RFBSession {
             while !Task.isCancelled {
                 switch try await transport.readUInt8() {
                 case 0:
+                    if pipelined { try await requestUpdate(incremental: true) }
                     let resized = try await readFramebufferUpdate()
-                    try await requestUpdate(incremental: !resized)
+                    if !pipelined || resized { try await requestUpdate(incremental: !resized) }
                 case 1:
                     _ = try await transport.read(3)
                     let colors = Int(try await transport.readUInt16())

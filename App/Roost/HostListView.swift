@@ -123,7 +123,7 @@ struct HostListView: View {
         }
         host.lastConnected = .now
         let model = SessionModel(
-            title: host.name, address: host.address, port: UInt16(clamping: host.port),
+            title: host.name, address: bench?.address ?? host.address, port: UInt16(clamping: host.port),
             username: host.username, password: password,
             highPerformance: bench.map { $0.path == "hp" } ?? host.highPerformance, bench: bench
         )

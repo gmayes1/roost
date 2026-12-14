@@ -14,6 +14,7 @@ struct Options {
     var size = (width: 1180, height: 820)
     var scale = 2.0
     var testServer = false
+    var pipelined = true
 
     init(_ arguments: [String]) {
         var it = arguments.dropFirst().makeIterator()
@@ -30,6 +31,7 @@ struct Options {
             case "--note": note = value
             case "--scale": scale = Double(value) ?? scale
             case "--test-server": testServer = value == "1"
+            case "--pipelined": pipelined = value == "1"
             case "--size":
                 let parts = value.split(separator: "x").compactMap { Int($0) }
                 if parts.count == 2 { size = (parts[0], parts[1]) }
@@ -95,7 +97,8 @@ case "hp":
     drain.cancel()
     pictures.cancel()
 default:
-    let session = RFBSession(host: options.host, port: options.port, credentials: credentials, display: display)
+    let session = RFBSession(host: options.host, port: options.port, credentials: credentials, display: display,
+        pipelined: options.pipelined)
     try await session.start()
     let drain = Task {
         for await event in session.events {
