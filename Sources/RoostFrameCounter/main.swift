@@ -52,6 +52,15 @@ final class PatternView: NSView {
     override func mouseDown(with event: NSEvent) {
         clicks += 1
         render()
+        note("down \(clicks) count=\(event.clickCount)")
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        note("up count=\(event.clickCount)")
+    }
+
+    private func note(_ line: String) {
+        FileHandle.standardError.write(Data("\(Date.now.formatted(.iso8601)) \(line)\n".utf8))
     }
 
     private func render() {
