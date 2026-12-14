@@ -37,6 +37,7 @@ final class PatternView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         link?.invalidate()
+        link = nil
         guard window != nil else { return }
         let link = displayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
@@ -82,7 +83,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
 
     func place() {
-        for window in windows { window.orderOut(nil) }
+        for window in windows {
+            window.contentView = nil
+            window.close()
+        }
         windows = NSScreen.screens.map(window(on:))
     }
 
