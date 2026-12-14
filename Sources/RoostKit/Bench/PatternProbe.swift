@@ -19,18 +19,7 @@ public final class PatternProbe: Sendable {
         public var sequence: Int
     }
 
-    enum Pixel {
-        case magenta, dark, light, other
-
-        var index: Int {
-            switch self {
-            case .magenta: 0
-            case .dark: 1
-            case .light: 2
-            case .other: 3
-            }
-        }
-    }
+    enum Pixel: Int { case magenta, dark, light, other }
 
     struct State {
         var canvas = (width: 0, height: 0)
@@ -190,7 +179,7 @@ public final class PatternProbe: Sendable {
                         for y in stride(from: Int(frame.minY), to: Int(frame.maxY), by: Self.scanStep) {
                             for x in stride(from: 0, to: Int(frame.maxX), by: Self.scanStep) {
                                 let kind = pixel(x, y)
-                                s.tally[kind.index] += 1
+                                s.tally[kind.rawValue] += 1
                                 guard kind == .magenta else { continue }
                                 hits += 1
                                 bounds = (
