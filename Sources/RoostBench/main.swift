@@ -97,7 +97,8 @@ case "hp":
     drain.cancel()
     pictures.cancel()
 default:
-    let session = RFBSession(host: options.host, port: options.port, credentials: credentials, display: display,
+    let session = RFBSession(
+        host: options.host, port: options.port, credentials: credentials, display: display,
         pipelined: options.pipelined)
     try await session.start()
     let drain = Task {

@@ -641,9 +641,10 @@ public actor HPSession {
     }
 
     public func press(_ button: HPPointerButtons, at point: CGPoint) async {
-        if point != pointer { await movePointer(to: point) }
+        let move = point != pointer ? [pointerMessage(point)] : []
+        pointer = point
         buttons.insert(button)
-        await movePointer(to: point)
+        do { try await sendBatch(move + [pointerMessage(point)]) } catch { await fail(error.localizedDescription) }
     }
 
     public func release(_ button: HPPointerButtons, at point: CGPoint) async {
