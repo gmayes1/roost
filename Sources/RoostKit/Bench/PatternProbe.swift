@@ -19,7 +19,18 @@ public final class PatternProbe: Sendable {
         public var sequence: Int
     }
 
-    enum Pixel { case magenta, dark, light, other }
+    enum Pixel {
+        case magenta, dark, light, other
+
+        var index: Int {
+            switch self {
+            case .magenta: 0
+            case .dark: 1
+            case .light: 2
+            case .other: 3
+            }
+        }
+    }
 
     struct State {
         var canvas = (width: 0, height: 0)
@@ -31,6 +42,8 @@ public final class PatternProbe: Sendable {
         var sequence = 0
         var misses = 0
         var updates = 0
+        var tally = [0, 0, 0, 0]
+        var format = ""
 
         mutating func reset(width: Int, height: Int) {
             canvas = (width, height)
@@ -60,7 +73,7 @@ public final class PatternProbe: Sendable {
 
     public var diagnostics: String {
         state.withLock {
-            "updates=\($0.updates) canvas=\($0.canvas.width)x\($0.canvas.height) box=\($0.box.map { "\($0)" } ?? "none") counters=\($0.counters.count) clicks=\($0.clicks.count) misses=\($0.misses)"
+            "updates=\($0.updates) canvas=\($0.canvas.width)x\($0.canvas.height) box=\($0.box.map { "\($0)" } ?? "none") counters=\($0.counters.count) clicks=\($0.clicks.count) misses=\($0.misses) format=\($0.format) magenta/dark/light/other=\($0.tally.map(String.init).joined(separator: "/"))"
         }
     }
 
@@ -172,10 +185,13 @@ public final class PatternProbe: Sendable {
                 var bounds = (minX: Int.max, minY: Int.max, maxX: Int.min, maxY: Int.min)
                 var hits = 0
                 for tile in tiles {
+                    s.format = Self.describe(tile)
                     Self.read(tile, canvasWidth: canvasWidth, canvasHeight: canvasHeight) { frame, pixel in
                         for y in stride(from: Int(frame.minY), to: Int(frame.maxY), by: Self.scanStep) {
-                            for x in stride(from: 0, to: Int(frame.maxX), by: Self.scanStep)
-                            where pixel(x, y) == .magenta {
+                            for x in stride(from: 0, to: Int(frame.maxX), by: Self.scanStep) {
+                                let kind = pixel(x, y)
+                                s.tally[kind.index] += 1
+                                guard kind == .magenta else { continue }
                                 hits += 1
                                 bounds = (
                                     min(bounds.minX, x), min(bounds.minY, y), max(bounds.maxX, x), max(bounds.maxY, y)
@@ -194,6 +210,16 @@ public final class PatternProbe: Sendable {
                 }
             }
             if touched { Self.decode(&s, at: now) }
+        }
+    }
+
+    private static func describe(_ tile: RemoteDisplay.Tile) -> String {
+        tile.pixelBuffer.withUnsafeBuffer { buffer in
+            let type = CVPixelBufferGetPixelFormatType(buffer)
+            let code = String(
+                decoding: [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: type >> $0) }, as: UTF8.self)
+            return
+                "\(code) planes=\(CVPixelBufferGetPlaneCount(buffer)) \(CVPixelBufferGetWidth(buffer))x\(CVPixelBufferGetHeight(buffer))"
         }
     }
 

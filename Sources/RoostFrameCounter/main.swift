@@ -88,6 +88,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
             window.close()
         }
         windows = NSScreen.screens.map(window(on:))
+        let screens = NSScreen.screens.map { "\($0.localizedName) \($0.frame)" }.joined(separator: ", ")
+        FileHandle.standardError.write(Data("\(Date.now.formatted(.iso8601)) screens: \(screens)\n".utf8))
     }
 
     func window(on screen: NSScreen) -> NSPanel {
