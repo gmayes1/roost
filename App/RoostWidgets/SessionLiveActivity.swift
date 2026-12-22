@@ -8,12 +8,12 @@ struct SessionLiveActivity: Widget {
         ActivityConfiguration(for: SessionAttributes.self) { context in
             SessionCard(macName: context.attributes.macName, state: context.state)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                .activityBackgroundTint(Palette.night)
-                .activitySystemActionForegroundColor(Palette.ice)
+                .activityBackgroundTint(Palette.leaf)
+                .activitySystemActionForegroundColor(Palette.yolk)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    PerchMark()
+                    NestBoxMark(awake: context.state.status == .connected)
                         .frame(width: 40, height: 40)
                 }
                 DynamicIslandExpandedRegion(.center) {
@@ -30,14 +30,14 @@ struct SessionLiveActivity: Widget {
                 }
             } compactLeading: {
                 Image(systemName: "macstudio.fill")
-                    .foregroundStyle(Palette.ice)
+                    .foregroundStyle(Palette.yolk)
                     .accessibilityLabel(context.attributes.macName)
             } compactTrailing: {
                 StatusSymbol(state: context.state)
             } minimal: {
                 StatusSymbol(state: context.state)
             }
-            .keylineTint(Palette.violet)
+            .keylineTint(Palette.roof)
         }
     }
 }
@@ -50,7 +50,7 @@ private struct SessionCard: View {
     var body: some View {
         HStack(spacing: 12) {
             if !typeSize.isAccessibilitySize {
-                PerchMark()
+                NestBoxMark(awake: state.status == .connected)
                     .frame(width: 40, height: 40)
             }
             VStack(alignment: .leading, spacing: 2) {
@@ -72,7 +72,7 @@ private struct StatusSymbol: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .foregroundStyle(state.status == .connected ? Palette.ice : .orange)
+            .foregroundStyle(state.status == .connected ? Palette.yolk : Palette.cream)
             .accessibilityLabel(state.status.label)
     }
 
@@ -100,7 +100,7 @@ private struct SessionStatusLine: View {
             }
         }
         .font(.subheadline)
-        .foregroundStyle(.white.opacity(0.8))
+        .foregroundStyle(Palette.cream)
         .lineLimit(1)
         .minimumScaleFactor(0.8)
     }
@@ -117,7 +117,7 @@ private struct DisconnectButton: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
-        .background(Palette.eye.opacity(0.75), in: .circle)
+        .background(Palette.brick, in: .circle)
         .accessibilityLabel("Disconnect")
     }
 }

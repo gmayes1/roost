@@ -72,7 +72,7 @@ private struct ConnectWidgetView: View {
             }
         }
         .containerBackground(for: .widget) {
-            LinearGradient(colors: [Palette.night, Palette.deep], startPoint: .top, endPoint: .bottom)
+            Palette.leaf
         }
     }
 
@@ -97,19 +97,19 @@ private struct ConnectWidgetView: View {
         default:
             VStack(alignment: .leading, spacing: 0) {
                 if !typeSize.isAccessibilitySize {
-                    PerchMark()
-                        .frame(width: 40, height: 40)
+                    NestBoxMark()
+                        .frame(width: 64, height: 64)
                 }
                 Spacer(minLength: 8)
                 name
                     .font(.headline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Palette.cream)
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
                 if entry.mac != nil, !typeSize.isAccessibilitySize {
                     Text("Tap to connect")
                         .font(.caption)
-                        .foregroundStyle(Palette.ice)
+                        .foregroundStyle(Palette.cream)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -127,7 +127,7 @@ struct ConnectControl: ControlWidget {
                 Label(mac.name, systemImage: "macstudio.fill")
                     .controlWidgetActionHint("Connect")
             }
-            .tint(Palette.indigo)
+            .tint(Palette.roof)
         }
         .displayName("Connect to Mac")
         .description("Opens Roost and connects to the Mac you choose.")
