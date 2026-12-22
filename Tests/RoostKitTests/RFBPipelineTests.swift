@@ -3,17 +3,15 @@ import Testing
 
 @testable import RoostKit
 
-private final class LoopbackServer: @unchecked Sendable {
+private struct LoopbackServer {
     let port: UInt16
-    private let listener: Int32
 
     init(_ serve: @escaping @Sendable (Int32) -> Void) throws {
-        listener = socket(AF_INET, SOCK_STREAM, 0)
+        let descriptor = socket(AF_INET, SOCK_STREAM, 0)
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
         address.sin_addr.s_addr = inet_addr("127.0.0.1")
         var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-        let descriptor = listener
         let bound = withUnsafeMutablePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 bind(descriptor, $0, length) == 0 && listen(descriptor, 1) == 0
@@ -24,6 +22,7 @@ private final class LoopbackServer: @unchecked Sendable {
         port = UInt16(bigEndian: address.sin_port)
         Thread.detachNewThread {
             let client = accept(descriptor, nil, nil)
+            close(descriptor)
             guard client >= 0 else { return }
             var on: Int32 = 1
             setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
@@ -31,8 +30,6 @@ private final class LoopbackServer: @unchecked Sendable {
             close(client)
         }
     }
-
-    deinit { close(listener) }
 
     static func write(_ bytes: [UInt8], to client: Int32) {
         var sent = 0
