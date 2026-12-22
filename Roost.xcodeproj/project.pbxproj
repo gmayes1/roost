@@ -99,6 +99,7 @@
 		09929F93AA80C1A91858E247 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		148AD436DDFCB70E4FB7FDD4 /* HostResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostResolverTests.swift; sourceTree = "<group>"; };
 		1A2981E0FB062F167D036E5D /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		217FEAAA4A4761DE0E5212C8 /* build-5 */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "build-5"; path = .; sourceTree = SOURCE_ROOT; };
 		257771F0571AF50B654E3392 /* RoostIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoostIntents.swift; sourceTree = "<group>"; };
 		3224B832DC3C6B5F8AC5C273 /* SessionLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionLiveActivity.swift; sourceTree = "<group>"; };
 		39FB08EB879884DE3EE39E1E /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
@@ -109,7 +110,6 @@
 		487244F6DFBEA6613AF41F8D /* hevc420.mp4 */ = {isa = PBXFileReference; path = hevc420.mp4; sourceTree = "<group>"; };
 		48DAFC1BC263DA84C5A2CE5A /* MacDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDirectory.swift; sourceTree = "<group>"; };
 		4C0BC01CE85EA0C127DA9A4C /* NearbyMacs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyMacs.swift; sourceTree = "<group>"; };
-		4E05BDF942936EE95B1CDBC3 /* duo-best-practices */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "duo-best-practices"; path = .; sourceTree = SOURCE_ROOT; };
 		5122C1489D7630E7B4EC27E1 /* PegMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PegMenu.swift; sourceTree = "<group>"; };
 		5461ECCF0F60158DB91872B0 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		55BF8CDD473FD2D017920112 /* MetalSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalSurface.swift; sourceTree = "<group>"; };
@@ -195,7 +195,7 @@
 		5BD08FA4AD865ADBD2EB4B47 /* Packages */ = {
 			isa = PBXGroup;
 			children = (
-				4E05BDF942936EE95B1CDBC3 /* duo-best-practices */,
+				217FEAAA4A4761DE0E5212C8 /* build-5 */,
 			);
 			name = Packages;
 			sourceTree = "<group>";
@@ -518,7 +518,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = A6D5H8NV7F;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -648,7 +648,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = A6D5H8NV7F;
 				ENABLE_NS_ASSERTIONS = NO;
