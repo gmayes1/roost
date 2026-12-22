@@ -59,15 +59,16 @@ struct ConnectWidget: Widget {
 private struct ConnectWidgetView: View {
     let entry: ConnectEntry
     @Environment(\.widgetFamily) private var family
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Group {
             if let mac = entry.mac {
-                Button(intent: ConnectToMacIntent(mac: mac)) { label(mac.name) }
+                Button(intent: ConnectToMacIntent(mac: mac)) { label(Text(mac.name)) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Connect to \(mac.name)")
             } else {
-                label("Add a Mac in Roost")
+                label(Text("Add a Mac in Roost"))
             }
         }
         .containerBackground(for: .widget) {
@@ -76,7 +77,7 @@ private struct ConnectWidgetView: View {
     }
 
     @ViewBuilder
-    private func label(_ name: String) -> some View {
+    private func label(_ name: Text) -> some View {
         switch family {
         case .accessoryCircular:
             ZStack {
@@ -88,22 +89,24 @@ private struct ConnectWidgetView: View {
             HStack(spacing: 8) {
                 Image(systemName: "macstudio.fill")
                     .font(.title3)
-                Text(name)
+                name
                     .font(.headline)
                     .lineLimit(2)
                 Spacer(minLength: 0)
             }
         default:
             VStack(alignment: .leading, spacing: 0) {
-                PerchMark()
-                    .frame(width: 46, height: 46)
+                if !typeSize.isAccessibilitySize {
+                    PerchMark()
+                        .frame(width: 40, height: 40)
+                }
                 Spacer(minLength: 8)
-                Text(name)
+                name
                     .font(.headline)
                     .foregroundStyle(.white)
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
-                if entry.mac != nil {
+                if entry.mac != nil, !typeSize.isAccessibilitySize {
                     Text("Tap to connect")
                         .font(.caption)
                         .foregroundStyle(Palette.ice)
@@ -151,5 +154,6 @@ struct ConnectControlProvider: AppIntentControlValueProvider {
     ConnectWidget()
 } timeline: {
     ConnectEntry(date: .now, mac: MacEntity(id: "1", name: "Nest Studio"))
+    ConnectEntry(date: .now, mac: MacEntity(id: "2", name: "Aleksandra Wiśniewska-Kowalczyk’s Mac Studio"))
     ConnectEntry(date: .now, mac: nil)
 }

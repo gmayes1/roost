@@ -7,7 +7,7 @@ nonisolated struct SessionAttributes: ActivityAttributes {
         case reconnecting
         case paused
 
-        var label: String {
+        var label: LocalizedStringResource {
             switch self {
             case .connected: "Connected"
             case .reconnecting: "Reconnecting"

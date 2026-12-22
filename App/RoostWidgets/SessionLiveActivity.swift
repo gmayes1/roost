@@ -6,27 +6,15 @@ import WidgetKit
 struct SessionLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: SessionAttributes.self) { context in
-            HStack(spacing: 14) {
-                PerchMark()
-                    .frame(width: 46, height: 46)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(context.attributes.macName)
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    SessionStatusLine(state: context.state)
-                }
-                Spacer(minLength: 8)
-                DisconnectButton()
-            }
-            .padding(16)
-            .activityBackgroundTint(Palette.night)
-            .activitySystemActionForegroundColor(Palette.ice)
+            SessionCard(macName: context.attributes.macName, state: context.state)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .activityBackgroundTint(Palette.night)
+                .activitySystemActionForegroundColor(Palette.ice)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     PerchMark()
-                        .frame(width: 42, height: 42)
+                        .frame(width: 40, height: 40)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -54,6 +42,31 @@ struct SessionLiveActivity: Widget {
     }
 }
 
+private struct SessionCard: View {
+    let macName: String
+    let state: SessionAttributes.ContentState
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if !typeSize.isAccessibilitySize {
+                PerchMark()
+                    .frame(width: 40, height: 40)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(macName)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                SessionStatusLine(state: state)
+            }
+            Spacer(minLength: 8)
+            DisconnectButton()
+        }
+        .padding(16)
+    }
+}
+
 private struct StatusSymbol: View {
     let state: SessionAttributes.ContentState
 
@@ -76,7 +89,7 @@ private struct SessionStatusLine: View {
     let state: SessionAttributes.ContentState
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             StatusSymbol(state: state)
                 .accessibilityHidden(true)
             if state.status == .connected {
@@ -98,7 +111,9 @@ private struct DisconnectButton: View {
         Button(intent: DisconnectIntent()) {
             Image(systemName: "xmark")
                 .font(.body.weight(.bold))
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 .frame(width: 44, height: 44)
+                .contentShape(.circle)
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
@@ -113,4 +128,10 @@ private struct DisconnectButton: View {
     SessionAttributes.ContentState(status: .connected, highPerformance: true, since: .now)
     SessionAttributes.ContentState(status: .reconnecting, highPerformance: true, since: .now)
     SessionAttributes.ContentState(status: .paused, highPerformance: false, since: .now)
+}
+
+#Preview("Long name", as: .content, using: SessionAttributes(macName: "Aleksandra Wiśniewska-Kowalczyk’s Mac Studio")) {
+    SessionLiveActivity()
+} contentStates: {
+    SessionAttributes.ContentState(status: .paused, highPerformance: true, since: .now)
 }

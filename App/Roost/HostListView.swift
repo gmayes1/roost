@@ -69,8 +69,9 @@ struct HostListView: View {
             }
             .onDisappear { nearby.stop() }
             .onChange(of: requests.pending, initial: true) { _, id in
-                guard let id, let host = hosts.first(where: { $0.keychainAccount == id }) else { return }
+                guard let id else { return }
                 requests.pending = nil
+                guard let host = hosts.first(where: { $0.keychainAccount == id }) else { return }
                 guard session == nil || sessionAccount != id else { return }
                 Task { await connect(host) }
             }

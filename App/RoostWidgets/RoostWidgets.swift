@@ -24,12 +24,14 @@ struct PerchMark: View {
         Image(systemName: "macstudio.fill")
             .resizable()
             .scaledToFit()
-            .padding(9)
+            .padding(8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .foregroundStyle(
                 LinearGradient(colors: [Palette.ice, Palette.indigo], startPoint: .top, endPoint: .bottom)
             )
             .background {
                 Circle()
+                    .inset(by: 1.25)
                     .trim(from: 0.08, to: 0.92)
                     .stroke(
                         AngularGradient(colors: [Palette.violet, Palette.ice, Palette.violet], center: .center),
