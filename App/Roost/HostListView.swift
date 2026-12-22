@@ -13,6 +13,9 @@ struct HostListView: View {
     @State private var session: SessionModel?
     @State private var nearby = NearbyMacs()
     @State private var showSettings = false
+    @State private var sessionAccount: String?
+    @State private var unlocking = false
+    @State private var vaultError: SessionError?
     private let requests = ConnectionRequests.shared
 
     var body: some View {
@@ -20,7 +23,7 @@ struct HostListView: View {
             List {
                 ForEach(hosts) { host in
                     Button {
-                        connect(host)
+                        Task { await connect(host) }
                     } label: {
                         HostRow(host: host)
                     }
@@ -61,14 +64,16 @@ struct HostListView: View {
                 if let bench = BenchMode.current, session == nil,
                     let host = hosts.first(where: { bench.host == nil || $0.name == bench.host })
                 {
-                    connect(host, bench: bench)
+                    Task { await connect(host, bench: bench) }
                 }
             }
             .onDisappear { nearby.stop() }
             .onChange(of: requests.pending, initial: true) { _, id in
-                guard let id, let host = hosts.first(where: { $0.keychainAccount == id }) else { return }
+                guard let id else { return }
                 requests.pending = nil
-                connect(host)
+                guard let host = hosts.first(where: { $0.keychainAccount == id }) else { return }
+                guard session == nil || sessionAccount != id else { return }
+                Task { await connect(host) }
             }
             .overlay {
                 if hosts.isEmpty, nearby.macs.isEmpty {
@@ -94,13 +99,19 @@ struct HostListView: View {
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(item: $editing) { draft in
                 HostEditor(draft: draft) { saved in
-                    save(saved)
+                    Task { await save(saved) }
                 }
+            }
+            .alert(vaultError?.title ?? "Password Unavailable", item: $vaultError) { _ in
+                Button("OK") {}
+            } message: { error in
+                Text(error.message)
             }
             .confirmationDialog("Remove this Mac?", item: $hostToDelete) { host in
                 Button("Remove \(host.name)", role: .destructive) {
                     Keychain.removePassword(for: host.keychainAccount)
                     context.delete(host)
+                    saveAndPublish()
                 }
             } message: { host in
                 Text("\(host.name) and its saved password will be removed from this iPhone.")
@@ -114,21 +125,39 @@ struct HostListView: View {
         }
     }
 
-    private func connect(_ host: SavedHost, bench: BenchMode? = nil) {
+    private func connect(_ host: SavedHost, bench: BenchMode? = nil) async {
+        guard !unlocking else { return }
+        unlocking = true
+        defer { unlocking = false }
         if let bench { BenchMode.trace("connect \(bench.path) to \(host.name)") }
-        guard let password = Keychain.password(for: host.keychainAccount) else {
+        let password: String?
+        do {
+            password = try await PasswordVault.password(
+                for: host.keychainAccount, reason: "Unlock the password for \(host.name)")
+        } catch {
+            if bench != nil { BenchMode.trace("password locked: \(error.localizedDescription)") }
+            report(error, title: "Password Locked")
+            return
+        }
+        guard let password else {
             if bench != nil { BenchMode.trace("no saved password") }
             editing = HostDraft(host)
             return
         }
         host.lastConnected = .now
+        session?.close()
         let model = SessionModel(
             title: host.name, address: host.address, port: UInt16(clamping: host.port),
             username: host.username, password: password,
             highPerformance: bench.map { $0.path == "hp" } ?? host.highPerformance, bench: bench
         )
         if bench == nil { model.onHighPerformanceChange = { host.highPerformance = $0 } }
-        model.onClose = { session = nil }
+        model.onClose = {
+            session = nil
+            sessionAccount = nil
+        }
+        requests.disconnect = { [weak model] in model?.close() }
+        sessionAccount = host.keychainAccount
         session = model
         model.connect()
     }
@@ -140,22 +169,46 @@ struct HostListView: View {
         editing = draft
     }
 
-    private func save(_ draft: HostDraft) {
-        let host: SavedHost
+    private func report(_ error: any Error, title: String) {
+        guard !PasswordVault.isCancellation(error) else { return }
+        vaultError = SessionError(title: title, message: error.localizedDescription)
+    }
+
+    private func save(_ draft: HostDraft) async {
+        do {
+            if draft.password.isEmpty, let existing = draft.existing {
+                try await PasswordVault.move(from: existing.keychainAccount, to: draft.keychainAccount)
+            } else {
+                try PasswordVault.store(draft.password, for: draft.keychainAccount)
+                if let old = draft.existing?.keychainAccount, old != draft.keychainAccount {
+                    Keychain.removePassword(for: old)
+                }
+            }
+        } catch {
+            report(error, title: "Not Saved")
+            return
+        }
         if let existing = draft.existing {
-            Keychain.removePassword(for: existing.keychainAccount)
             existing.name = draft.name
             existing.address = draft.address
             existing.port = draft.port
             existing.username = draft.username
             existing.highPerformance = draft.highPerformance
-            host = existing
         } else {
-            host = SavedHost(name: draft.name, address: draft.address, port: draft.port, username: draft.username)
+            let host = SavedHost(name: draft.name, address: draft.address, port: draft.port, username: draft.username)
             host.highPerformance = draft.highPerformance
             context.insert(host)
         }
-        Keychain.setPassword(draft.password, for: host.keychainAccount)
+        saveAndPublish()
+    }
+
+    private func saveAndPublish() {
+        do {
+            try context.save()
+        } catch {
+            report(error, title: "Not Saved")
+        }
+        RoostApp.publishMacs()
     }
 }
 
@@ -201,6 +254,7 @@ struct HostDraft: Identifiable {
     var port = 5900
     var username = ""
     var password = ""
+    var hasSavedPassword = false
     var highPerformance = true
 
     init() {}
@@ -211,13 +265,15 @@ struct HostDraft: Identifiable {
         address = host.address
         port = host.port
         username = host.username
-        password = Keychain.password(for: host.keychainAccount) ?? ""
+        hasSavedPassword = PasswordVault.contains(host.keychainAccount)
         highPerformance = host.highPerformance
     }
 
+    var keychainAccount: String { SavedHost.keychainAccount(username: username, address: address, port: port) }
+
     var isValid: Bool {
-        !address.trimmingCharacters(in: .whitespaces).isEmpty && !username.isEmpty && !password.isEmpty
-            && (1...65535).contains(port)
+        !address.trimmingCharacters(in: .whitespaces).isEmpty && !username.isEmpty
+            && (!password.isEmpty || hasSavedPassword) && (1...65535).contains(port)
     }
 }
 
@@ -251,8 +307,11 @@ private struct HostEditor: View {
                         .textContentType(.username)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    SecureField("Password", text: $draft.password)
-                        .textContentType(.password)
+                    SecureField(
+                        "Password", text: $draft.password,
+                        prompt: Text(draft.hasSavedPassword ? "Saved. Type to replace it" : "Password")
+                    )
+                    .textContentType(.password)
                 } header: {
                     Text("Mac Login")
                 } footer: {

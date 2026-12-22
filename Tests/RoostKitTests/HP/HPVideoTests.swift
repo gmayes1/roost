@@ -713,3 +713,26 @@ struct HPVideoDecoderTests {
         #expect(governor.scale == 1)
     }
 }
+
+@Suite struct HPRecoveryClockTests {
+    @Test func `Times a recovery from the first request to the keyframe`() {
+        var clock = HPRecoveryClock()
+        clock.requested(1, reason: .incompleteUnit, at: 10)
+        clock.requested(4, reason: .stall, at: 10.5)
+        clock.noteRestart()
+        let recovery = clock.keyframe(at: 10.75)
+        #expect(
+            recovery
+                == HPKeyframeRecovery(duration: 0.75, requests: 5, reason: .incompleteUnit, restartedDecoder: true))
+        #expect(clock.keyframe(at: 11) == nil)
+    }
+
+    @Test func `Ignores throttled requests and unrequested keyframes`() {
+        var clock = HPRecoveryClock()
+        clock.requested(0, reason: .stall, at: 1)
+        clock.noteRestart()
+        #expect(clock.keyframe(at: 2) == nil)
+        clock.requested(1, reason: .retry, at: 3)
+        #expect(clock.keyframe(at: 3.25)?.restartedDecoder == false)
+    }
+}

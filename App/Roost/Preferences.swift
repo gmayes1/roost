@@ -13,6 +13,8 @@ enum Preferences {
     static let haptics = "haptics"
     static let showBadge = "showConnectionBadge"
     static let showLatency = "showLatency"
+    static let sharpenPicture = "sharpenPicture"
+    static let requireFaceID = "requireFaceID"
 
     static func register() {
         UserDefaults.standard.register(defaults: [
@@ -28,6 +30,8 @@ enum Preferences {
             haptics: true,
             showBadge: true,
             showLatency: true,
+            sharpenPicture: true,
+            requireFaceID: true,
         ])
     }
 

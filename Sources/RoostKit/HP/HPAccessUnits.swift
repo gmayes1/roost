@@ -200,7 +200,7 @@ public struct HPAccessUnitAssembler: Sendable {
     }
 }
 
-public enum HPKeyframeReason: Sendable, Equatable {
+public enum HPKeyframeReason: String, Sendable, Equatable {
     case incompleteUnit
     case decoderRejected
     case missingReferences
@@ -214,6 +214,40 @@ public enum HPKeyframeReason: Sendable, Equatable {
 public struct HPRecovery: Sendable, Equatable {
     public var requests: [Int] = []
     public var restartsDecoder = false
+}
+
+public struct HPKeyframeRecovery: Sendable, Equatable {
+    public let duration: Double
+    public let requests: Int
+    public let reason: HPKeyframeReason
+    public let restartedDecoder: Bool
+}
+
+struct HPRecoveryClock: Sendable {
+    private var start: Double?
+    private var reason = HPKeyframeReason.retry
+    private var requests = 0
+    private var restartedDecoder = false
+
+    mutating func requested(_ count: Int, reason: HPKeyframeReason, at now: Double) {
+        guard count > 0 else { return }
+        if start == nil {
+            start = now
+            self.reason = reason
+        }
+        requests += count
+    }
+
+    mutating func noteRestart() {
+        if start != nil { restartedDecoder = true }
+    }
+
+    mutating func keyframe(at now: Double) -> HPKeyframeRecovery? {
+        guard let start else { return nil }
+        defer { self = HPRecoveryClock() }
+        return HPKeyframeRecovery(
+            duration: now - start, requests: requests, reason: reason, restartedDecoder: restartedDecoder)
+    }
 }
 
 public struct HPKeyframePolicy: Sendable {

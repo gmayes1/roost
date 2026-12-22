@@ -14,28 +14,39 @@ settings:
     SWIFT_VERSION: "6.0"
     DEVELOPMENT_TEAM: A6D5H8NV7F
     CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "2"
 targets:
   Roost:
     type: application
     platform: iOS
     sources:
       - App/Roost
+      - App/Shared
     dependencies:
+      - target: RoostWidgets
       - package: RoostKit
       - package: VisualizeTouches
     info:
       path: App/Roost/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CADisableMinimumFrameDurationOnPhone: true
+        NSSupportsLiveActivities: true
+        NSFaceIDUsageDescription: Roost uses Face ID to unlock your saved Mac passwords.
         NSBonjourServices:
           - _rfb._tcp
         UIBackgroundModes:
           - audio
+    entitlements:
+      path: App/Roost/Roost.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.maderastudios.roost
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.maderastudios.roost
-        MARKETING_VERSION: "1.0"
-        CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Roost
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -47,6 +58,33 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         SWIFT_APPROACHABLE_CONCURRENCY: YES
+  RoostWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - App/RoostWidgets
+      - App/Shared
+    info:
+      path: App/RoostWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Roost
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSSupportsLiveActivities: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: App/RoostWidgets/RoostWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.maderastudios.roost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.maderastudios.roost.widgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+        SKIP_INSTALL: YES
   RoostDeviceTests:
     type: bundle.unit-test
     platform: iOS

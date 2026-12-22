@@ -1,5 +1,6 @@
 import CoreVideo
 import Metal
+import MetalFX
 import QuartzCore
 import Synchronization
 
@@ -169,6 +170,20 @@ public final class RemoteDisplay: Sendable {
         return lost
     }
 
+    public var sharpensUpscaling: Bool {
+        get { renderer.withLock { $0.sharpensUpscaling } }
+        set {
+            renderer.withLock { $0.sharpensUpscaling = newValue }
+            notify()
+        }
+    }
+
+    public var isSharpening: Bool { renderer.withLock { $0.isSharpening } }
+
+    public func onGPUTime(_ handler: (@Sendable (Double) -> Void)?) {
+        renderer.withLock { $0.onGPUTime = handler }
+    }
+
     public var hasScreen: Bool { inbox.withLock { $0.hasContent } }
 
     public func apply(_ update: FrameUpdate) {
@@ -293,8 +308,8 @@ public final class RemoteDisplay: Sendable {
         defer { roostSignposter.endInterval("Draw", signpost) }
         let drawable = Owned(drawable)
         let probe = probe.withLock { $0 }
-        renderer.withLock { renderer in
-            guard let batch = takeBatch(probe: probe) else { return }
+        let again = renderer.withLock { renderer in
+            guard let batch = takeBatch(probe: probe) else { return false }
             let flushed = flushedUnseen.withLock { unseen in
                 defer { unseen = false }
                 return unseen
@@ -310,7 +325,9 @@ public final class RemoteDisplay: Sendable {
             let result = renderer.present(batch, into: drawable.value, scale: scale, placement: placement(canvas))
             if flushed, result.dropped { flushedUnseen.withLock { $0 = true } }
             settle(result)
+            return result.wantsAnotherFrame
         }
+        if again { notify() }
     }
 
     public func flush() {
@@ -364,6 +381,7 @@ private final class Renderer {
     struct Result {
         var freed: [Owned<MTLBuffer>]
         var dropped = false
+        var wantsAnotherFrame = false
     }
 
     private struct Frame {
@@ -375,6 +393,13 @@ private final class Renderer {
         var retained: [AnyObject] = []
         var staging: [Owned<MTLBuffer>] = []
         var hasTransients = false
+    }
+
+    private struct Upscaler {
+        let size: UpscaleSize
+        let scaler: MTL4FXSpatialScaler
+        let output: MTLTexture
+        var stale = true
     }
 
     private struct Uniforms {
@@ -402,18 +427,30 @@ private final class Renderer {
     private var cursorTexture: MTLTexture?
     private var cursorNeedsOptimize = false
     private var retiring: [(texture: MTLTexture, after: UInt64)] = []
+    private let compiler: MTL4Compiler
+    private let fence: MTLFence
+    private let canUpscale: Bool
+    private var upscaler: Upscaler?
+    private var lastWanted: UpscaleSize?
+    var sharpensUpscaling = true
+    private(set) var isSharpening = false
+    var onGPUTime: (@Sendable (Double) -> Void)?
 
     private static let uniformStride = 256
     private static let ringSize = 3
     private static let frameWaitMS: UInt64 = 1000
 
     init(device: MTLDevice) throws {
-        guard let queue = device.makeMTL4CommandQueue(), let frameEvent = device.makeSharedEvent() else {
+        guard let queue = device.makeMTL4CommandQueue(), let frameEvent = device.makeSharedEvent(),
+            let fence = device.makeFence()
+        else {
             throw RemoteDisplay.Failure.setup("This device doesn't support Metal 4.")
         }
         self.device = device
         self.queue = queue
         self.frameEvent = frameEvent
+        self.fence = fence
+        canUpscale = MTLFXSpatialScalerDescriptor.supportsMetal4FX(device)
         let residency = try device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
         var frames: [Frame] = []
         for _ in 0..<Self.ringSize {
@@ -451,6 +488,7 @@ private final class Renderer {
             throw RemoteDisplay.Failure.setup("Missing Metal library.")
         }
         let compiler = try device.makeCompiler(descriptor: MTL4CompilerDescriptor())
+        self.compiler = compiler
         func function(_ name: String) -> MTL4LibraryFunctionDescriptor {
             let descriptor = MTL4LibraryFunctionDescriptor()
             descriptor.name = name
@@ -475,7 +513,6 @@ private final class Renderer {
         screenPipeline = try pipeline("screenFragment")
         cursorPipeline = try pipeline("screenFragment", blended: true)
         tilePipeline = try pipeline("ycbcrFragment")
-
     }
 
     private func prepare(_ batch: RemoteDisplay.Batch) {
@@ -483,6 +520,7 @@ private final class Renderer {
         if screenTexture?.width != width || screenTexture?.height != height {
             if let old = screenTexture { retire(old) }
             screenTexture = nil
+            dropUpscaler()
             if width > 0, height > 0 {
                 let descriptor = MTLTextureDescriptor.texture2DDescriptor(
                     pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
@@ -517,6 +555,65 @@ private final class Renderer {
             }
             cursorNeedsOptimize = cursorTexture != nil
         }
+    }
+
+    private func dropUpscaler() {
+        if let old = upscaler { retire(old.output) }
+        upscaler = nil
+        lastWanted = nil
+    }
+
+    private func prepareUpscaler(for placement: RemoteDisplay.Placement?, scale: CGFloat, changed: Bool) -> Bool {
+        isSharpening = false
+        if changed { upscaler?.stale = true }
+        guard let screen = screenTexture, let placement else { return false }
+        guard sharpensUpscaling, canUpscale,
+            let wanted = UpscaleSize(
+                source: (screen.width, screen.height),
+                target: CGSize(width: placement.screen.width * scale, height: placement.screen.height * scale))
+        else {
+            dropUpscaler()
+            return false
+        }
+        defer { lastWanted = wanted }
+        if upscaler?.size == wanted {
+            isSharpening = true
+            return false
+        }
+        guard lastWanted == wanted else { return true }
+        dropUpscaler()
+        upscaler = makeUpscaler(wanted, source: screen)
+        isSharpening = upscaler != nil
+        return false
+    }
+
+    private func makeUpscaler(_ size: UpscaleSize, source: MTLTexture) -> Upscaler? {
+        let signpost = roostSignposter.beginInterval("Make upscaler", "\(size.width)x\(size.height)")
+        defer { roostSignposter.endInterval("Make upscaler", signpost) }
+        let descriptor = MTLFXSpatialScalerDescriptor()
+        descriptor.inputWidth = source.width
+        descriptor.inputHeight = source.height
+        descriptor.outputWidth = size.width
+        descriptor.outputHeight = size.height
+        descriptor.colorTextureFormat = source.pixelFormat
+        descriptor.outputTextureFormat = .bgra8Unorm
+        descriptor.colorProcessingMode = .perceptual
+        guard let scaler = descriptor.makeSpatialScaler(device: device, compiler: compiler),
+            source.usage.isSuperset(of: scaler.colorTextureUsage)
+        else { return nil }
+        let texture = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: size.width, height: size.height, mipmapped: false)
+        texture.usage = scaler.outputTextureUsage.union(.shaderRead)
+        texture.storageMode = .private
+        guard let output = device.makeTexture(descriptor: texture) else { return nil }
+        residency.addAllocation(output)
+        residencyDirty = true
+        scaler.colorTexture = source
+        scaler.outputTexture = output
+        scaler.inputContentWidth = source.width
+        scaler.inputContentHeight = source.height
+        scaler.fence = fence
+        return Upscaler(size: size, scaler: scaler, output: output)
     }
 
     private func retire(_ texture: MTLTexture) {
@@ -559,14 +656,16 @@ private final class Renderer {
     ) -> Result {
         prepare(batch)
         guard screenTexture != nil else { return Result(freed: batch.staging) }
+        let unsettled = prepareUpscaler(
+            for: placement, scale: scale, changed: !batch.tiles.isEmpty || !batch.uploads.isEmpty)
         guard let (index, freed) = beginFrame() else { return Result(freed: batch.staging, dropped: true) }
         encode(batch, frame: index, into: drawable.texture, scale: scale, placement: placement)
         queue.waitForDrawable(drawable)
-        queue.commit([frames[index].commandBuffer])
+        commit(frames[index].commandBuffer)
         finish(frame: index)
         queue.signalDrawable(drawable)
         drawable.present()
-        return Result(freed: freed)
+        return Result(freed: freed, wantsAnotherFrame: unsettled)
     }
 
     func submit(
@@ -574,11 +673,22 @@ private final class Renderer {
     ) -> Result {
         prepare(batch)
         guard let screen = screenTexture else { return Result(freed: batch.staging) }
+        _ = prepareUpscaler(for: placement, scale: scale, changed: !batch.tiles.isEmpty || !batch.uploads.isEmpty)
         guard let (index, freed) = beginFrame() else { return Result(freed: batch.staging, dropped: true) }
         encode(batch, frame: index, into: target ?? screen, scale: scale, placement: placement, extra: target)
-        queue.commit([frames[index].commandBuffer])
+        commit(frames[index].commandBuffer)
         finish(frame: index)
         return Result(freed: freed)
+    }
+
+    private func commit(_ commandBuffer: MTL4CommandBuffer) {
+        guard let onGPUTime else {
+            queue.commit([commandBuffer])
+            return
+        }
+        let options = MTL4CommitOptions()
+        options.addFeedbackHandler { onGPUTime($0.gpuEndTime - $0.gpuStartTime) }
+        queue.commit([commandBuffer], options: options)
     }
 
     private func finish(frame index: Int) {
@@ -674,6 +784,7 @@ private final class Renderer {
                 pass.colorAttachments[0].storeAction = .store
                 if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) {
                     encoder.barrier(afterQueueStages: after, beforeStages: .fragment, visibilityOptions: .device)
+                    encoder.updateFence(fence, afterEncoderStages: .fragment)
                     encoder.endEncoding()
                 }
                 screenNeedsClear = false
@@ -688,6 +799,7 @@ private final class Renderer {
                         destinationTexture: screen, destinationSlice: 0, destinationLevel: 0,
                         destinationOrigin: MTLOrigin(x: upload.x, y: upload.y, z: 0))
                 }
+                encoder.updateFence(fence, afterEncoderStages: .blit)
                 encoder.endEncoding()
             }
             if !tiles.isEmpty {
@@ -721,6 +833,7 @@ private final class Renderer {
                         encoder.setArgumentTable(tileTable, stages: [.vertex, .fragment])
                         encoder.drawPrimitives(primitiveType: .triangleStrip, vertexStart: 0, vertexCount: 4)
                     }
+                    encoder.updateFence(fence, afterEncoderStages: .fragment)
                     encoder.endEncoding()
                 }
             }
@@ -733,6 +846,12 @@ private final class Renderer {
             cursorNeedsOptimize = false
         }
 
+        let sharpened = isSharpening ? upscaler : nil
+        if let sharpened, sharpened.stale {
+            sharpened.scaler.encode(commandBuffer: commandBuffer)
+            upscaler?.stale = false
+        }
+
         if let placement {
             let pass = MTL4RenderPassDescriptor()
             pass.colorAttachments[0].texture = target
@@ -741,12 +860,21 @@ private final class Renderer {
             pass.colorAttachments[0].storeAction = .store
             if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) {
                 encoder.barrier(afterQueueStages: after, beforeStages: .fragment, visibilityOptions: .device)
+                encoder.waitForFence(fence, beforeEncoderStages: .fragment)
                 let viewport = SIMD2<Float>(Float(target.width), Float(target.height))
                 if let screen = screenTexture {
-                    screenTable.setAddress(
-                        setUniforms(frame.uniforms, slot: 0, rect: placement.screen, scale: scale, viewport: viewport),
-                        index: 0)
-                    screenTable.setTexture(screen.gpuResourceID, index: 0)
+                    let address =
+                        if let size = sharpened?.size {
+                            setUniforms(
+                                frame.uniforms, slot: 0,
+                                rect: size.pixelRect(at: placement.screen.origin, scale: scale),
+                                scale: 1, viewport: viewport)
+                        } else {
+                            setUniforms(
+                                frame.uniforms, slot: 0, rect: placement.screen, scale: scale, viewport: viewport)
+                        }
+                    screenTable.setAddress(address, index: 0)
+                    screenTable.setTexture((sharpened?.output ?? screen).gpuResourceID, index: 0)
                     encoder.setRenderPipelineState(screenPipeline)
                     encoder.setArgumentTable(screenTable, stages: [.vertex, .fragment])
                     encoder.drawPrimitives(primitiveType: .triangleStrip, vertexStart: 0, vertexCount: 4)
@@ -759,6 +887,7 @@ private final class Renderer {
                     encoder.setArgumentTable(cursorTable, stages: [.vertex, .fragment])
                     encoder.drawPrimitives(primitiveType: .triangleStrip, vertexStart: 0, vertexCount: 4)
                 }
+                encoder.updateFence(fence, afterEncoderStages: .fragment)
                 encoder.endEncoding()
             }
         }
