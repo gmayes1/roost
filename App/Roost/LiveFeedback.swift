@@ -74,8 +74,9 @@ struct FeedbackLayer: View {
                     .lineLimit(1)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
-                    .glassEffect(.regular, in: .capsule)
-                    .padding(.bottom, 24)
+                    .foregroundStyle(Palette.ink)
+                    .background { Plate(radius: Radius.key, seed: 7) }
+                    .padding(.bottom, Space.xl)
                     .transition(
                         .asymmetric(
                             insertion: reduceMotion
@@ -101,8 +102,8 @@ private struct RippleView: View {
 
     var body: some View {
         Circle()
-            .strokeBorder(secondary ? Color.orange : .white, lineWidth: secondary ? 3 : 2)
-            .background { Circle().fill((secondary ? Color.orange : .white).opacity(0.18)) }
+            .strokeBorder(secondary ? Palette.roof : .white, lineWidth: secondary ? 3 : 2)
+            .background { Circle().fill((secondary ? Palette.roof : .white).opacity(0.18)) }
             .frame(width: 44, height: 44)
             .scaleEffect(reduceMotion ? 1 : (spread ? 1.4 : 0.6))
             .opacity(spread ? 0 : 0.9)
@@ -124,7 +125,7 @@ private struct HoldRing: View {
             Circle().stroke(.white.opacity(0.25), lineWidth: 3)
             Circle()
                 .trim(from: 0, to: progress)
-                .stroke(.orange, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .stroke(Palette.roof, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
         .frame(width: 52, height: 52)
@@ -151,18 +152,18 @@ struct LatencyReadout: View {
                 Text("\(stats.picturesPerSecond) fps")
                 if stats.loss >= 0.001 {
                     Text(stats.loss, format: .percent.precision(.fractionLength(1)))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Palette.brick)
                 }
                 Text("\(model.streamScale, format: .number.precision(.fractionLength(0...1)))×")
                     .contentTransition(.numericText(value: model.streamScale))
             }
             .font(.caption.monospacedDigit().weight(.medium))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .glassEffect(.regular, in: .capsule)
+            .foregroundStyle(Palette.ink)
+            .padding(.horizontal, Space.m)
+            .padding(.vertical, Space.s)
+            .background { Plate(radius: Radius.key, seed: 8) }
             .animation(.easeOut(duration: 0.2), value: color(ms: ms, loss: stats.loss))
-            .animation(.spring(duration: 0.3, bounce: 0), value: model.streamScale)
+            .animation(Motion.arrive, value: model.streamScale)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
                 "Round trip \(ms.map { "\($0) milliseconds" } ?? "unknown"), \(stats.picturesPerSecond) frames per second"
@@ -172,9 +173,9 @@ struct LatencyReadout: View {
     }
 
     private func color(ms: Int?, loss: Double) -> Color {
-        guard let ms else { return .gray }
-        if ms > 80 || loss > 0.03 { return .red }
-        if ms > 40 || loss > 0.005 { return .yellow }
-        return .green
+        guard let ms else { return Palette.bark }
+        if ms > 80 || loss > 0.03 { return Palette.roof }
+        if ms > 40 || loss > 0.005 { return Palette.yolk }
+        return Palette.leaf
     }
 }

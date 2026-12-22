@@ -14,7 +14,9 @@
 		0F533C14E166787E4BB89E49 /* SessionAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E8EF010A66064BAEF20DBF8 /* SessionAttributes.swift */; };
 		0FB7DE3802CC499230436960 /* MacDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48DAFC1BC263DA84C5A2CE5A /* MacDirectory.swift */; };
 		17CED9B269C921EDB140882A /* MouseGestures.swift in Sources */ = {isa = PBXBuildFile; fileRef = D86123991A96C5E374C88A8E /* MouseGestures.swift */; };
+		228A38BDE51833B4C5C45DC4 /* HostWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88D5DE094823F97605CBAF70 /* HostWatch.swift */; };
 		2D6B9645A72CA84E19396CA0 /* MacIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 477560AEBF7BE4DB563967FF /* MacIntents.swift */; };
+		2DD60D42896A1D15CDBF7156 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5461ECCF0F60158DB91872B0 /* Theme.swift */; };
 		3CDC86ADC45711099E28ABB6 /* DecodeProbeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40777E41C01F30A625156988 /* DecodeProbeTests.swift */; };
 		3F764DC1BD6DE5D2B53C6EC5 /* LiveFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = A344854176CF2F1DA9BB42FA /* LiveFeedback.swift */; };
 		4291BE82855BCD0CD922D282 /* hevc444.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 72FCA4D15752FFE7B056BE6B /* hevc444.mp4 */; };
@@ -25,18 +27,26 @@
 		5C2B267B196ABDD1C06FCB51 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 09929F93AA80C1A91858E247 /* PrivacyInfo.xcprivacy */; };
 		72C7F37E6C13FC9F82ED9416 /* MacDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48DAFC1BC263DA84C5A2CE5A /* MacDirectory.swift */; };
 		7A587D04F7DF6175337F8025 /* KeyInputField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0562BA0FA3E1D78709AFAD47 /* KeyInputField.swift */; };
+		804FF4E5FE588EB50F456742 /* Arrival.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE69CCBC10102B23520B8485 /* Arrival.swift */; };
 		8EA9093A02AF0BAD00B71E38 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 82525641BE191DC665B63090 /* AppIcon.icon */; };
 		94FAC6E896E54862157B1DA5 /* FieldReports.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A095D1226B4968A2F453F6 /* FieldReports.swift */; };
 		97E40A2D60ECC927421726E4 /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39FB08EB879884DE3EE39E1E /* Preferences.swift */; };
+		9AB4D713B10AEE4225B85013 /* MacBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = C36DCF182D2D15BA8557FEBC /* MacBox.swift */; };
 		9EF50CF72CDDCD5AF51D2586 /* Viewport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03E5CB659E1F6EC3ABFF0357 /* Viewport.swift */; };
 		9FE9C0D412100861FA761499 /* HostListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B2B427DAFB357B36DB2AB12 /* HostListView.swift */; };
 		A047F4B0DAFDA652995BEFB1 /* HostResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 148AD436DDFCB70E4FB7FDD4 /* HostResolverTests.swift */; };
 		A0A9738F69AF6180DF62127B /* SessionAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E8EF010A66064BAEF20DBF8 /* SessionAttributes.swift */; };
 		A505ADB73B1C43B1FE0DD033 /* ConnectWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7A5D29E8A268EA7EE3EFEA /* ConnectWidget.swift */; };
+		A7E14A470CAAFAA389F6749A /* Print.metal in Sources */ = {isa = PBXBuildFile; fileRef = B476C9BA06B9C0F7B12C417B /* Print.metal */; };
+		ABFCA940A856EB8991B0FC9D /* NestBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 608F7F3C43C891EF35FB9B27 /* NestBox.swift */; };
 		AF2BE58069D7F3CE33F1B866 /* MacIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 477560AEBF7BE4DB563967FF /* MacIntents.swift */; };
+		B35378BBA4597F47448D0FC3 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5461ECCF0F60158DB91872B0 /* Theme.swift */; };
 		B4A42E07BB81E302704CD78B /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD8C8883737555E2DE7B6C79 /* Keychain.swift */; };
 		C74382A3E3A92C9375264975 /* hevc420.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 487244F6DFBEA6613AF41F8D /* hevc420.mp4 */; };
+		D12E43439265AEA6CB2573B1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3C41AEADC9DAF651EF9036EB /* Assets.xcassets */; };
+		D2219FED7570470FA83C1360 /* NestBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 608F7F3C43C891EF35FB9B27 /* NestBox.swift */; };
 		D25160BF390B076D3F272EF4 /* RoostIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 257771F0571AF50B654E3392 /* RoostIntents.swift */; };
+		D92B38C3308F7BB99159108C /* Craft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03548D2F57E22156BA794A52 /* Craft.swift */; };
 		DA9AE51C6B85FB78F7B04F00 /* PasswordVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = B98E9C8F332EA82395E7B6D2 /* PasswordVault.swift */; };
 		DD7899AA3C2CCDE2DE1A8A28 /* HardwareInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 071563A61EB0057304157182 /* HardwareInput.swift */; };
 		EAC656B77B2287B0B1332760 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2981E0FB062F167D036E5D /* SettingsView.swift */; };
@@ -81,6 +91,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		03548D2F57E22156BA794A52 /* Craft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Craft.swift; sourceTree = "<group>"; };
 		03E5CB659E1F6EC3ABFF0357 /* Viewport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Viewport.swift; sourceTree = "<group>"; };
 		0562BA0FA3E1D78709AFAD47 /* KeyInputField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyInputField.swift; sourceTree = "<group>"; };
 		071563A61EB0057304157182 /* HardwareInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareInput.swift; sourceTree = "<group>"; };
@@ -92,33 +103,40 @@
 		2D43126AA867CDB412DBB038 /* hot-path-stalls */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "hot-path-stalls"; path = .; sourceTree = SOURCE_ROOT; };
 		3224B832DC3C6B5F8AC5C273 /* SessionLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionLiveActivity.swift; sourceTree = "<group>"; };
 		39FB08EB879884DE3EE39E1E /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
+		3C41AEADC9DAF651EF9036EB /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		40777E41C01F30A625156988 /* DecodeProbeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecodeProbeTests.swift; sourceTree = "<group>"; };
 		461ABDFD3EB0E2F13DDC917C /* RoostWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoostWidgets.swift; sourceTree = "<group>"; };
 		477560AEBF7BE4DB563967FF /* MacIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacIntents.swift; sourceTree = "<group>"; };
 		487244F6DFBEA6613AF41F8D /* hevc420.mp4 */ = {isa = PBXFileReference; path = hevc420.mp4; sourceTree = "<group>"; };
 		48DAFC1BC263DA84C5A2CE5A /* MacDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDirectory.swift; sourceTree = "<group>"; };
 		4C0BC01CE85EA0C127DA9A4C /* NearbyMacs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyMacs.swift; sourceTree = "<group>"; };
+		5461ECCF0F60158DB91872B0 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		55BF8CDD473FD2D017920112 /* MetalSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalSurface.swift; sourceTree = "<group>"; };
 		57A095D1226B4968A2F453F6 /* FieldReports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldReports.swift; sourceTree = "<group>"; };
 		581DD33C4DF52BAC4A7C2A4C /* HostResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostResolver.swift; sourceTree = "<group>"; };
 		5EFD96BFCE26D89E2F5292BD /* SessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionView.swift; sourceTree = "<group>"; };
+		608F7F3C43C891EF35FB9B27 /* NestBox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NestBox.swift; sourceTree = "<group>"; };
 		630B83A6A71C4CD255002DED /* BenchMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchMode.swift; sourceTree = "<group>"; };
 		6FFE5864CF9D887C3431A801 /* PictureInPicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureInPicture.swift; sourceTree = "<group>"; };
 		72FCA4D15752FFE7B056BE6B /* hevc444.mp4 */ = {isa = PBXFileReference; path = hevc444.mp4; sourceTree = "<group>"; };
 		76764903F0C41339B67FE451 /* Roost.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Roost.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7B2B427DAFB357B36DB2AB12 /* HostListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostListView.swift; sourceTree = "<group>"; };
 		82525641BE191DC665B63090 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
+		88D5DE094823F97605CBAF70 /* HostWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostWatch.swift; sourceTree = "<group>"; };
 		8E16D942B855407815C7BE3D /* SessionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionModel.swift; sourceTree = "<group>"; };
 		9E8EF010A66064BAEF20DBF8 /* SessionAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionAttributes.swift; sourceTree = "<group>"; };
 		A2A517D3299F14CC85DD533F /* RoostWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = RoostWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A344854176CF2F1DA9BB42FA /* LiveFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveFeedback.swift; sourceTree = "<group>"; };
 		A69F012502EE7C2D556B07F7 /* RoostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoostApp.swift; sourceTree = "<group>"; };
 		A8CE65041F285C40A63F1EA5 /* HingeObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HingeObserver.swift; sourceTree = "<group>"; };
+		B476C9BA06B9C0F7B12C417B /* Print.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = Print.metal; sourceTree = "<group>"; };
 		B98E9C8F332EA82395E7B6D2 /* PasswordVault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordVault.swift; sourceTree = "<group>"; };
 		BE9CE115F8AF32DCC1842366 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		C36DCF182D2D15BA8557FEBC /* MacBox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacBox.swift; sourceTree = "<group>"; };
 		C58DAD19FB9A5728162B0F9A /* SessionPresence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionPresence.swift; sourceTree = "<group>"; };
 		D229FE4274398127CB9F7BD3 /* Roost.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Roost.entitlements; sourceTree = "<group>"; };
 		D86123991A96C5E374C88A8E /* MouseGestures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MouseGestures.swift; sourceTree = "<group>"; };
+		DE69CCBC10102B23520B8485 /* Arrival.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Arrival.swift; sourceTree = "<group>"; };
 		E7E3E24A4E0565347B4B7E63 /* RoostDeviceTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = RoostDeviceTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		EA7A5D29E8A268EA7EE3EFEA /* ConnectWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectWidget.swift; sourceTree = "<group>"; };
 		F92F39A7242ED9C59DF59AC2 /* RoostWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = RoostWidgets.entitlements; sourceTree = "<group>"; };
@@ -143,7 +161,9 @@
 			children = (
 				48DAFC1BC263DA84C5A2CE5A /* MacDirectory.swift */,
 				477560AEBF7BE4DB563967FF /* MacIntents.swift */,
+				608F7F3C43C891EF35FB9B27 /* NestBox.swift */,
 				9E8EF010A66064BAEF20DBF8 /* SessionAttributes.swift */,
+				5461ECCF0F60158DB91872B0 /* Theme.swift */,
 			);
 			name = Shared;
 			path = App/Shared;
@@ -215,22 +235,28 @@
 			isa = PBXGroup;
 			children = (
 				82525641BE191DC665B63090 /* AppIcon.icon */,
+				DE69CCBC10102B23520B8485 /* Arrival.swift */,
+				3C41AEADC9DAF651EF9036EB /* Assets.xcassets */,
 				630B83A6A71C4CD255002DED /* BenchMode.swift */,
+				03548D2F57E22156BA794A52 /* Craft.swift */,
 				57A095D1226B4968A2F453F6 /* FieldReports.swift */,
 				071563A61EB0057304157182 /* HardwareInput.swift */,
 				A8CE65041F285C40A63F1EA5 /* HingeObserver.swift */,
 				7B2B427DAFB357B36DB2AB12 /* HostListView.swift */,
 				581DD33C4DF52BAC4A7C2A4C /* HostResolver.swift */,
+				88D5DE094823F97605CBAF70 /* HostWatch.swift */,
 				BE9CE115F8AF32DCC1842366 /* Info.plist */,
 				FD8C8883737555E2DE7B6C79 /* Keychain.swift */,
 				0562BA0FA3E1D78709AFAD47 /* KeyInputField.swift */,
 				A344854176CF2F1DA9BB42FA /* LiveFeedback.swift */,
+				C36DCF182D2D15BA8557FEBC /* MacBox.swift */,
 				55BF8CDD473FD2D017920112 /* MetalSurface.swift */,
 				D86123991A96C5E374C88A8E /* MouseGestures.swift */,
 				4C0BC01CE85EA0C127DA9A4C /* NearbyMacs.swift */,
 				B98E9C8F332EA82395E7B6D2 /* PasswordVault.swift */,
 				6FFE5864CF9D887C3431A801 /* PictureInPicture.swift */,
 				39FB08EB879884DE3EE39E1E /* Preferences.swift */,
+				B476C9BA06B9C0F7B12C417B /* Print.metal */,
 				09929F93AA80C1A91858E247 /* PrivacyInfo.xcprivacy */,
 				D229FE4274398127CB9F7BD3 /* Roost.entitlements */,
 				A69F012502EE7C2D556B07F7 /* RoostApp.swift */,
@@ -370,6 +396,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8EA9093A02AF0BAD00B71E38 /* AppIcon.icon in Resources */,
+				D12E43439265AEA6CB2573B1 /* Assets.xcassets in Resources */,
 				5C2B267B196ABDD1C06FCB51 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -390,23 +417,29 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				804FF4E5FE588EB50F456742 /* Arrival.swift in Sources */,
 				47620DCF2B5A6EB242C2FFAF /* BenchMode.swift in Sources */,
+				D92B38C3308F7BB99159108C /* Craft.swift in Sources */,
 				94FAC6E896E54862157B1DA5 /* FieldReports.swift in Sources */,
 				DD7899AA3C2CCDE2DE1A8A28 /* HardwareInput.swift in Sources */,
 				FA00BDB057C8E188BE608743 /* HingeObserver.swift in Sources */,
 				9FE9C0D412100861FA761499 /* HostListView.swift in Sources */,
 				ECB7B4B98D61D097C8A81C32 /* HostResolver.swift in Sources */,
+				228A38BDE51833B4C5C45DC4 /* HostWatch.swift in Sources */,
 				7A587D04F7DF6175337F8025 /* KeyInputField.swift in Sources */,
 				B4A42E07BB81E302704CD78B /* Keychain.swift in Sources */,
 				3F764DC1BD6DE5D2B53C6EC5 /* LiveFeedback.swift in Sources */,
+				9AB4D713B10AEE4225B85013 /* MacBox.swift in Sources */,
 				0FB7DE3802CC499230436960 /* MacDirectory.swift in Sources */,
 				AF2BE58069D7F3CE33F1B866 /* MacIntents.swift in Sources */,
 				4CC732D4975E948A8E00CBD0 /* MetalSurface.swift in Sources */,
 				17CED9B269C921EDB140882A /* MouseGestures.swift in Sources */,
 				04B585FA87D47450CEB63613 /* NearbyMacs.swift in Sources */,
+				ABFCA940A856EB8991B0FC9D /* NestBox.swift in Sources */,
 				DA9AE51C6B85FB78F7B04F00 /* PasswordVault.swift in Sources */,
 				03015E259D06C73F5BBCF1AC /* PictureInPicture.swift in Sources */,
 				97E40A2D60ECC927421726E4 /* Preferences.swift in Sources */,
+				A7E14A470CAAFAA389F6749A /* Print.metal in Sources */,
 				ECBAECE90D16FF9CE97B098D /* RoostApp.swift in Sources */,
 				D25160BF390B076D3F272EF4 /* RoostIntents.swift in Sources */,
 				A0A9738F69AF6180DF62127B /* SessionAttributes.swift in Sources */,
@@ -414,6 +447,7 @@
 				FD735673B6DB8C90FFB3CE61 /* SessionPresence.swift in Sources */,
 				0C13DD809C01925F7E8655EE /* SessionView.swift in Sources */,
 				EAC656B77B2287B0B1332760 /* SettingsView.swift in Sources */,
+				B35378BBA4597F47448D0FC3 /* Theme.swift in Sources */,
 				9EF50CF72CDDCD5AF51D2586 /* Viewport.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -425,9 +459,11 @@
 				A505ADB73B1C43B1FE0DD033 /* ConnectWidget.swift in Sources */,
 				72C7F37E6C13FC9F82ED9416 /* MacDirectory.swift in Sources */,
 				2D6B9645A72CA84E19396CA0 /* MacIntents.swift in Sources */,
+				D2219FED7570470FA83C1360 /* NestBox.swift in Sources */,
 				4D4D13DACF96FDDFB632DAB2 /* RoostWidgets.swift in Sources */,
 				0F533C14E166787E4BB89E49 /* SessionAttributes.swift in Sources */,
 				FEBE19D24F5C969059D4AE6F /* SessionLiveActivity.swift in Sources */,
+				2DD60D42896A1D15CDBF7156 /* Theme.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -482,7 +518,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = A6D5H8NV7F;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -518,6 +554,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = App/Roost/Roost.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
@@ -525,7 +562,6 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Roost;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Roost connects to Macs on your network to share their screens.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortraitUpsideDown";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -612,7 +648,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = A6D5H8NV7F;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -678,6 +714,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = App/Roost/Roost.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
@@ -685,7 +722,6 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Roost;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Roost connects to Macs on your network to share their screens.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortraitUpsideDown";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (

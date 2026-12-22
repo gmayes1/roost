@@ -35,6 +35,8 @@ struct RoostApp: App {
     var body: some Scene {
         WindowGroup {
             HostListView()
+                .tint(Palette.yolk)
+                .preferredColorScheme(.dark)
                 #if DEBUG
                     .visualizeTouches()
                 #endif

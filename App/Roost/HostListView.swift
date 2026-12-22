@@ -12,6 +12,8 @@ struct HostListView: View {
     @State private var hostToDelete: SavedHost?
     @State private var session: SessionModel?
     @State private var nearby = NearbyMacs()
+    @State private var watch = HostWatch()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showSettings = false
     @State private var sessionAccount: String?
     @State private var unlocking = false
@@ -19,110 +21,127 @@ struct HostListView: View {
     private let requests = ConnectionRequests.shared
 
     var body: some View {
-        NavigationStack {
-            List {
-                ForEach(hosts) { host in
+        ScrollView {
+            MacWall {
+                ForEach(hosts) { host in box(for: host) }
+                ForEach(unsaved) { mac in
                     Button {
-                        Task { await connect(host) }
+                        Task { await add(mac) }
                     } label: {
-                        HostRow(host: host)
+                        EmptyBox(name: mac.name)
                     }
-                    .contextMenu {
-                        Button("Edit", systemImage: "pencil") { editing = HostDraft(host) }
-                        Button("Delete", systemImage: "trash", role: .destructive) { hostToDelete = host }
-                    }
-                    .swipeActions(edge: .trailing) {
-                        Button("Delete", systemImage: "trash", role: .destructive) {
-                            hostToDelete = host
-                        }
-                        Button("Edit", systemImage: "pencil") {
-                            editing = HostDraft(host)
-                        }
-                        .tint(.orange)
-                    }
-                }
-                let unsaved = nearby.macs.filter { mac in !hosts.contains { $0.name == mac.name } }
-                if !unsaved.isEmpty {
-                    Section("Nearby") {
-                        ForEach(unsaved) { mac in
-                            Button {
-                                Task { await add(mac) }
-                            } label: {
-                                Label {
-                                    Text(mac.name)
-                                } icon: {
-                                    Image(systemName: "wifi").foregroundStyle(.tint)
-                                }
-                            }
-                        }
-                    }
+                    .buttonStyle(KnockButtonStyle())
+                    .accessibilityLabel("Add \(mac.name)")
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
                 }
             }
-            .animation(.spring(duration: 0.3, bounce: 0), value: nearby.macs)
-            .onAppear {
-                nearby.start()
-                if let bench = BenchMode.current, session == nil,
-                    let host = hosts.first(where: { bench.host == nil || $0.name == bench.host })
-                {
-                    Task { await connect(host, bench: bench) }
-                }
+            .padding(.horizontal, Space.l)
+            .padding(.vertical, Space.m)
+        }
+        .safeAreaBar(edge: .top) {
+            HStack(spacing: Space.m) {
+                Signboard(title: "Roost")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Settings", systemImage: "gearshape.fill") { showSettings = true }
+                Button("Add Mac", systemImage: "plus") { editing = HostDraft() }
             }
-            .onDisappear { nearby.stop() }
-            .onChange(of: requests.pending, initial: true) { _, id in
-                guard let id else { return }
-                requests.pending = nil
-                guard let host = hosts.first(where: { $0.keychainAccount == id }) else { return }
-                guard session == nil || sessionAccount != id else { return }
-                Task { await connect(host) }
-            }
-            .overlay {
-                if hosts.isEmpty, nearby.macs.isEmpty {
-                    ContentUnavailableView {
-                        Label("No Macs Yet", systemImage: "desktopcomputer")
-                    } description: {
-                        Text("Add a Mac with Screen Sharing turned on to control it from here.")
-                    } actions: {
-                        Button("Add Mac") { editing = HostDraft() }
-                            .buttonStyle(.borderedProminent)
-                    }
-                }
-            }
-            .navigationTitle("Roost")
-            .toolbar {
-                ToolbarItem(placement: .topBarPinnedTrailing) {
-                    Button("Add Mac", systemImage: "plus") { editing = HostDraft() }
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Settings", systemImage: "gearshape") { showSettings = true }
-                }
-            }
-            .sheet(isPresented: $showSettings) { SettingsView() }
-            .sheet(item: $editing) { draft in
-                HostEditor(draft: draft) { saved in
-                    Task { await save(saved) }
-                }
-            }
-            .alert(vaultError?.title ?? "Password Unavailable", item: $vaultError) { _ in
-                Button("OK") {}
-            } message: { error in
-                Text(error.message)
-            }
-            .confirmationDialog("Remove this Mac?", item: $hostToDelete) { host in
-                Button("Remove \(host.name)", role: .destructive) {
-                    Keychain.removePassword(for: host.keychainAccount)
-                    context.delete(host)
-                    saveAndPublish()
-                }
-            } message: { host in
-                Text("\(host.name) and its saved password will be removed from this iPhone.")
-            }
-            .fullScreenCover(item: $session) { model in
-                SessionView(model: model)
-                    #if DEBUG
-                        .visualizeTouches()
-                    #endif
+            .buttonStyle(PegButtonStyle())
+            .padding(.horizontal, Space.l)
+            .padding(.vertical, Space.s)
+        }
+        .background { Wall().ignoresSafeArea() }
+        .animation(Motion.arrive, value: nearby.macs)
+        .task(id: watched) { await keepWatch() }
+        .onAppear {
+            nearby.start()
+            if let bench = BenchMode.current, session == nil,
+                let host = hosts.first(where: { bench.host == nil || $0.name == bench.host })
+            {
+                Task { await connect(host, bench: bench) }
             }
         }
+        .onDisappear { nearby.stop() }
+        .onChange(of: requests.pending, initial: true) { _, id in
+            guard let id else { return }
+            requests.pending = nil
+            guard let host = hosts.first(where: { $0.keychainAccount == id }) else { return }
+            guard session == nil || sessionAccount != id else { return }
+            Task { await connect(host) }
+        }
+        .overlay {
+            if hosts.isEmpty, nearby.macs.isEmpty { VacantWall { editing = HostDraft() } }
+        }
+        .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(item: $editing) { draft in
+            HostEditor(draft: draft) { saved in
+                Task { await save(saved) }
+            }
+        }
+        .alert(vaultError?.title ?? "Password Unavailable", item: $vaultError) { _ in
+            Button("OK") {}
+        } message: { error in
+            Text(error.message)
+        }
+        .confirmationDialog("Remove this Mac?", item: $hostToDelete) { host in
+            Button("Remove \(host.name)", role: .destructive) {
+                Keychain.removePassword(for: host.keychainAccount)
+                context.delete(host)
+                saveAndPublish()
+            }
+        } message: { host in
+            Text("\(host.name) and its saved password will be removed from this iPhone.")
+        }
+        .fullScreenCover(item: $session) { model in
+            SessionView(model: model)
+                #if DEBUG
+                    .visualizeTouches()
+                #endif
+        }
+    }
+
+    private var unsaved: [NearbyMacs.Mac] {
+        nearby.macs.filter { mac in !hosts.contains { isSame($0, mac) } }
+    }
+
+    private func isSame(_ host: SavedHost, _ mac: NearbyMacs.Mac) -> Bool {
+        host.name.caseInsensitiveCompare(mac.name) == .orderedSame
+    }
+
+    private var watched: [HostWatch.Target] {
+        guard scenePhase == .active, session == nil, BenchMode.current == nil else { return [] }
+        return hosts.map { HostWatch.Target(id: $0.keychainAccount, address: $0.address, port: $0.port) }
+    }
+
+    private func keepWatch() async {
+        while !Task.isCancelled, !watched.isEmpty {
+            await watch.check(watched)
+            try? await Task.sleep(for: .seconds(30))
+        }
+    }
+
+    private func box(for host: SavedHost) -> some View {
+        let heard = nearby.macs.contains { isSame(host, $0) }
+        let presence = heard ? .awake : watch.presence(of: host.keychainAccount)
+        return Button {
+            Task { await connect(host) }
+        } label: {
+            MacBox(
+                name: host.name, highPerformance: host.highPerformance, lastConnected: host.lastConnected,
+                presence: presence)
+        }
+        .buttonStyle(KnockButtonStyle())
+        .accessibilityValue(Text(presence.label))
+        .accessibilityHint("Connects")
+        .overlay(alignment: .topTrailing) {
+            Menu("Options for \(host.name)", systemImage: "ellipsis") {
+                Button("Edit", systemImage: "pencil") { editing = HostDraft(host) }
+                Button("Remove", systemImage: "trash", role: .destructive) { hostToDelete = host }
+            }
+            .menuStyle(.button)
+            .buttonStyle(PegButtonStyle(fill: Palette.moss, ink: Palette.cream))
+            .offset(x: Space.xs, y: -Space.s)
+        }
+        .transition(.scale(scale: 0.9).combined(with: .opacity))
     }
 
     private func connect(_ host: SavedHost, bench: BenchMode? = nil) async {
@@ -212,40 +231,6 @@ struct HostListView: View {
     }
 }
 
-private struct HostRow: View {
-    let host: SavedHost
-
-    var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(host.name).font(.headline)
-                    if host.highPerformance {
-                        Image(systemName: "bolt.fill")
-                            .font(.caption)
-                            .foregroundStyle(.yellow)
-                            .accessibilityLabel("High Performance")
-                    }
-                    Spacer(minLength: 8)
-                    if let last = host.lastConnected {
-                        Text(last, format: .relative(presentation: .named))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Text(host.address)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-        } icon: {
-            Image(systemName: "macstudio").foregroundStyle(.tint)
-        }
-        .contentShape(.rect)
-    }
-}
-
 struct HostDraft: Identifiable {
     let id = UUID()
     var existing: SavedHost?
@@ -289,73 +274,96 @@ private struct HostEditor: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Name", text: $draft.name, prompt: Text("Mac Studio"))
-                    TextField("Address", text: $draft.address, prompt: Text("my-mac.tailnet.ts.net"))
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                } header: {
-                    Text("Mac")
-                } footer: {
-                    Text("Its Tailscale name works from anywhere.")
-                }
-                Section {
-                    TextField("Username", text: $draft.username, prompt: Text("Mac account name"))
-                        .textContentType(.username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    SecureField(
-                        "Password", text: $draft.password,
-                        prompt: Text(draft.hasSavedPassword ? "Saved. Type to replace it" : "Password")
-                    )
-                    .textContentType(.password)
-                } header: {
-                    Text("Mac Login")
-                } footer: {
-                    Text("Kept in this iPhone's Keychain.")
-                }
-                Section {
-                    DisclosureGroup("Options", isExpanded: $showOptions) {
-                        Toggle(isOn: $draft.highPerformance) {
-                            Label {
-                                Text("High Performance")
-                                Text("Smooth HEVC video and sound. Apple silicon Mac, macOS 14 or later.")
-                            } icon: {
-                                Image(systemName: "bolt.fill").foregroundStyle(.yellow)
-                            }
-                        }
-                        LabeledContent("Port") {
-                            TextField("Port", value: $draft.port, format: .number.grouping(.never))
-                                .keyboardType(.numberPad)
-                                .multilineTextAlignment(.trailing)
-                        }
-                    }
-                } footer: {
-                    if showOptions {
-                        Text("Screen Sharing must be on in System Settings → General → Sharing.")
-                    }
-                }
+        BoardScreen(title: draft.existing == nil ? "Add Mac" : "Edit Mac") {
+            Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
+                .buttonStyle(PegButtonStyle())
+        } trailing: {
+            Button("Save") {
+                var saved = draft
+                saved.address = saved.address.trimmingCharacters(in: .whitespaces)
+                if saved.name.isEmpty { saved.name = saved.address }
+                onSave(saved)
+                dismiss()
             }
-            .navigationTitle(draft.existing == nil ? "Add Mac" : "Edit Mac")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", role: .cancel) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", role: .confirm) {
-                        var saved = draft
-                        saved.address = saved.address.trimmingCharacters(in: .whitespaces)
-                        if saved.name.isEmpty { saved.name = saved.address }
-                        onSave(saved)
-                        dismiss()
+            .buttonStyle(PlankButtonStyle())
+            .disabled(!draft.isValid)
+        } content: {
+            Section {
+                TextField("Name", text: $draft.name, prompt: hint("Mac Studio"))
+                TextField("Address", text: $draft.address, prompt: hint("my-mac.tailnet.ts.net"))
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            } header: {
+                Text("Mac")
+            } footer: {
+                Text("Its Tailscale name works from anywhere.")
+            }
+            Section {
+                TextField("Username", text: $draft.username, prompt: hint("Mac account name"))
+                    .textContentType(.username)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                SecureField(
+                    "Password", text: $draft.password,
+                    prompt: hint(draft.hasSavedPassword ? "Saved. Type to replace it" : "Password")
+                )
+                .textContentType(.password)
+            } header: {
+                Text("Mac Login")
+            } footer: {
+                Text("Kept in this iPhone's Keychain.")
+            }
+            Section {
+                DisclosureGroup("Options", isExpanded: $showOptions) {
+                    Toggle(isOn: $draft.highPerformance) {
+                        Label {
+                            Text("High Performance")
+                            Text("Smooth HEVC video and sound. Apple silicon Mac, macOS 14 or later.")
+                        } icon: {
+                            Image(systemName: "bolt.fill")
+                        }
                     }
-                    .disabled(!draft.isValid)
+                    LabeledContent("Port") {
+                        TextField("Port", value: $draft.port, format: .number.grouping(.never))
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+            } footer: {
+                if showOptions {
+                    Text("Screen Sharing must be on in System Settings → General → Sharing.")
                 }
             }
         }
+    }
+
+    private func hint(_ text: LocalizedStringKey) -> Text { Text(text).foregroundStyle(Palette.bark) }
+}
+
+private struct VacantWall: View {
+    let add: () -> Void
+
+    var body: some View {
+        VStack(spacing: Space.xl) {
+            Button(action: add) {
+                BoxFrame(seed: 5, lift: 0) {
+                    NestHole(empty: true)
+                } plate: {
+                    Text("Vacant").font(.title2.weight(.black).width(.condensed)).textCase(.uppercase)
+                        .foregroundStyle(Palette.ink)
+                }
+                .frame(width: 230)
+            }
+            .buttonStyle(KnockButtonStyle())
+            .accessibilityHidden(true)
+            Text("Add a Mac with Screen Sharing turned on to control it from here.")
+                .font(.body.weight(.medium))
+                .foregroundStyle(Palette.cream)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 300)
+            Button("Add Mac", action: add).buttonStyle(PlankButtonStyle())
+        }
+        .padding(Space.xl)
     }
 }

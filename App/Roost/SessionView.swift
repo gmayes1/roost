@@ -131,14 +131,20 @@ struct SessionView: View {
                 Label("Touch Mode: \(mode.rawValue)", systemImage: mode.symbol)
                     .contentTransition(.symbolEffect(.replace))
             }
-            .animation(.snappy(duration: 0.2), value: mode)
+            .animation(Motion.swap, value: mode)
+            .menuStyle(.button)
+            .buttonStyle(PegButtonStyle())
         }
+        .sharedBackgroundVisibility(.hidden)
         .visibilityPriority(.high)
 
         if posture == .closed {
             ToolbarItem {
                 KeysMenu(model: model)
+                    .menuStyle(.button)
+                    .buttonStyle(PegButtonStyle())
             }
+            .sharedBackgroundVisibility(.hidden)
             .visibilityPriority(.high)
         }
 
@@ -150,8 +156,10 @@ struct SessionView: View {
                 softKeyboard.toggle()
             }
             .contentTransition(.symbolEffect(.replace))
-            .animation(.snappy(duration: 0.2), value: softKeyboard)
+            .animation(Motion.swap, value: softKeyboard)
+            .buttonStyle(PegButtonStyle())
         }
+        .sharedBackgroundVisibility(.hidden)
         .visibilityPriority(.high)
 
         ToolbarItem {
@@ -160,6 +168,7 @@ struct SessionView: View {
             }
             .popoverTip(BoltTip())
         }
+        .sharedBackgroundVisibility(.hidden)
         .visibilityPriority(ToolbarItemVisibilityPriority(higherThan: .high))
 
         ToolbarOverflowMenu {
@@ -200,7 +209,9 @@ struct SessionView: View {
 
         ToolbarItem(placement: .topBarPinnedTrailing) {
             Button("Disconnect", systemImage: "xmark", role: .close) { close() }
+                .buttonStyle(PegButtonStyle(fill: Palette.roof))
         }
+        .sharedBackgroundVisibility(.hidden)
     }
 
     private func close() {
@@ -285,7 +296,7 @@ private struct ScreenCanvas: View {
         .overlay(alignment: .bottomTrailing) {
             if showLatency {
                 LatencyReadout(model: model)
-                    .padding(12)
+                    .padding(Space.m)
             }
         }
         .overlay(alignment: .bottomLeading) {
@@ -450,19 +461,23 @@ private struct TrackpadDeck: View {
     @AppStorage(Preferences.pointerSpeed) private var pointerSpeed = 1.0
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Space.s) {
             if showsKeyStrip {
                 KeyStrip(model: model)
                     .frame(height: 44)
             }
             ZStack {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(.white.opacity(0.07))
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(.white.opacity(0.12), lineWidth: 1)
+                RoundedRectangle(cornerRadius: Radius.deck, style: .continuous)
+                    .fill(Palette.moss)
+                    .wood(seed: 11, strength: 0.22)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: Radius.deck, style: .continuous)
+                            .strokeBorder(Palette.cream.opacity(0.35), lineWidth: 2)
+                    }
+                    .handCut(seed: 11)
                 TipView(TrackpadTip())
-                    .tipBackground(.white.opacity(0.06))
-                    .padding(10)
+                    .tipBackground(Palette.cream.opacity(0.1))
+                    .padding(Space.m)
             }
             .contentShape(.rect)
             .gesture(
@@ -517,10 +532,10 @@ private struct KeyStrip: View {
     @State private var showArrows = false
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s) {
             if showArrows {
                 stripButton(Image(systemName: "chevron.left"), label: "Back") {
-                    withAnimation(.snappy) { showArrows = false }
+                    withAnimation(Motion.swap) { showArrows = false }
                 }
                 KeyButton(title: "←") { model.tap(Keysym.left, modifiers: model.takeStickyModifiers()) }
                 KeyButton(title: "↑") { model.tap(Keysym.up, modifiers: model.takeStickyModifiers()) }
@@ -533,20 +548,19 @@ private struct KeyStrip: View {
                 ModifierToggle(model: model, title: "⌃", keysym: Keysym.control)
                 ModifierToggle(model: model, title: "⇧", keysym: Keysym.shift)
                 stripButton(Image(systemName: "arrow.up.and.down.and.arrow.left.and.right"), label: "Arrow Keys") {
-                    withAnimation(.snappy) { showArrows = true }
+                    withAnimation(Motion.swap) { showArrows = true }
                 }
             }
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.capsule)
         .transition(.blurReplace)
         .padding(.horizontal, 4)
     }
 
     private func stripButton(_ image: Image, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            image.frame(maxWidth: .infinity, minHeight: 28)
+            image.frame(maxWidth: .infinity, minHeight: 38)
         }
+        .buttonStyle(KeycapStyle())
         .accessibilityLabel(label)
     }
 }
@@ -563,7 +577,7 @@ private struct BadgeOverlay: View {
                 .allowsHitTesting(false)
             if badge.isVisible, model.phase == .connected {
                 ConnectionBadge(model: model)
-                    .padding(12)
+                    .padding(Space.m)
                     .transition(
                         .asymmetric(
                             insertion: reduceMotion
@@ -587,7 +601,7 @@ private final class BadgeVisibility {
     private(set) var isVisible = false
 
     func set(_ visible: Bool) {
-        withAnimation(visible ? .spring(duration: 0.3, bounce: 0) : .easeOut(duration: 0.2)) { isVisible = visible }
+        withAnimation(visible ? Motion.arrive : Motion.leave) { isVisible = visible }
     }
 
     func toggle() {
@@ -600,15 +614,24 @@ private struct ConnectingOverlay: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var busy: Bool { model.phase == .connecting || model.phase == .reconnecting }
+    private var arriving: Bool { !model.hasFrame && (busy || model.phase == .connected) }
+
+    private var title: String {
+        switch model.phase {
+        case .reconnecting: "Reconnecting…"
+        case .connected: "Opening the picture…"
+        default: model.stage
+        }
+    }
 
     var body: some View {
         ZStack {
-            if busy {
-                ProgressView(model.phase == .reconnecting ? "Reconnecting…" : model.stage)
-                    .padding()
-                    .background(.black.opacity(0.6), in: .rect(cornerRadius: 14))
-                    .tint(.white)
-                    .foregroundStyle(.white)
+            if arriving {
+                ArrivalWall(title: title)
+                    .transition(
+                        reduceMotion ? AnyTransition.opacity : AnyTransition(IrisTransition(center: ArrivalWall.hole)))
+            } else if busy {
+                ReturnCard(title: title)
                     .transition(
                         .asymmetric(
                             insertion: reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)),
@@ -617,7 +640,8 @@ private struct ConnectingOverlay: View {
                     )
             }
         }
-        .animation(busy ? .spring(duration: 0.3, bounce: 0) : .easeOut(duration: 0.2), value: busy)
+        .animation(reduceMotion ? Motion.leave : Motion.iris, value: arriving)
+        .animation(busy ? Motion.arrive : Motion.leave, value: busy)
     }
 }
 
@@ -683,7 +707,7 @@ private struct KeysMenu: View {
             Label("Keys", systemImage: model.stickyModifiers.isEmpty ? "command" : "command.circle.fill")
                 .contentTransition(.symbolEffect(.replace))
         }
-        .animation(.snappy(duration: 0.2), value: model.stickyModifiers.isEmpty)
+        .animation(Motion.swap, value: model.stickyModifiers.isEmpty)
     }
 
     private func toggle(_ title: String, _ symbol: String, _ keysym: UInt32) -> some View {
@@ -737,11 +761,10 @@ private struct ModifierToggle: View {
         Button {
             model.toggleSticky(keysym)
         } label: {
-            Text(title).frame(maxWidth: .infinity, minHeight: 28)
+            Text(title).frame(maxWidth: .infinity, minHeight: 38)
         }
-        .font(.body.weight(on ? .bold : .regular))
-        .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-        .animation(.easeOut(duration: 0.15), value: on)
+        .font(.body.weight(on ? .heavy : .medium))
+        .buttonStyle(KeycapStyle(held: on))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -756,8 +779,9 @@ private struct KeyButton: View {
                 .font(.body.monospaced())
                 .lineLimit(1)
                 .fixedSize()
-                .frame(maxWidth: .infinity, minHeight: 28)
+                .frame(maxWidth: .infinity, minHeight: 38)
         }
+        .buttonStyle(KeycapStyle())
     }
 }
 
@@ -765,7 +789,7 @@ private struct KeyboardAccessory: View {
     let model: SessionModel
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s) {
             KeyButton(title: "esc") { model.tap(Keysym.escape, modifiers: model.takeStickyModifiers()) }
             KeyButton(title: "tab") { model.tap(Keysym.tab, modifiers: model.takeStickyModifiers()) }
             ModifierToggle(model: model, title: "⌘", keysym: Keysym.command)
@@ -776,7 +800,6 @@ private struct KeyboardAccessory: View {
             KeyButton(title: "←") { model.tap(Keysym.left, modifiers: model.takeStickyModifiers()) }
             KeyButton(title: "→") { model.tap(Keysym.right, modifiers: model.takeStickyModifiers()) }
         }
-        .buttonStyle(.glass)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .preferredColorScheme(.dark)
@@ -787,27 +810,27 @@ private struct ConnectionBadge: View {
     let model: SessionModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: Space.xs) {
             Label(
                 model.isHighPerformance ? "High Performance" : "Standard",
                 systemImage: model.isHighPerformance ? "bolt.fill" : "display"
             )
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(model.isHighPerformance ? .yellow : .white)
+            .foregroundStyle(Palette.ink)
             Text(detail)
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.white.opacity(0.8))
+                .foregroundStyle(Palette.bark)
             if !model.isHighPerformance, let reason = model.fallbackReason {
                 Text("High Performance unavailable: \(reason)")
                     .font(.caption2)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Palette.brick)
                     .lineLimit(3)
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: 320, alignment: .leading)
-        .background(.black.opacity(0.65), in: .rect(cornerRadius: 12))
+        .background { Plate(seed: 3) }
         .accessibilityElement(children: .combine)
     }
 
@@ -838,9 +861,9 @@ private struct PerformanceButton: View {
             Label(title, systemImage: symbol)
                 .symbolEffect(.pulse, isActive: state == .trying)
                 .contentTransition(.symbolEffect(.replace))
+                .symbolRenderingMode(.monochrome)
         }
-        .tint(tint)
-        .buttonStyle(.glassProminent)
+        .buttonStyle(PegButtonStyle(fill: tint, ink: state == .fellBack ? Palette.brick : Palette.ink))
         .accessibilityValue(detail)
         .accessibilityHint(
             model.wantsHighPerformance
@@ -863,10 +886,9 @@ private struct PerformanceButton: View {
 
     private var tint: Color {
         switch state {
-        case .active: .yellow
-        case .trying: .yellow.opacity(0.7)
-        case .fellBack: .orange
-        case .off: .gray
+        case .active, .trying: Palette.yolk
+        case .fellBack: Palette.cream
+        case .off: Palette.sand
         }
     }
 

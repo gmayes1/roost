@@ -6,6 +6,7 @@ A SwiftUI (iOS 27) remote-desktop client for controlling a Mac's built-in Screen
 - `App/Roost`: the app. Saved Macs (SwiftData, passwords in the Keychain), session view with Control / Scroll / Pan touch modes, pinch zoom, soft and hardware keyboard.
 - `App/RoostWidgets`: the Live Activity for a running session, the Connect widget and the Control Center button. `App/Shared` holds what both targets use; the list of Macs reaches the extension through the app group.
 - `tools/rfb_test_server.py`: local test server with test credentials.
+- `DESIGN.md`: how the app looks and why, with the colour, type and spacing values. `App/Shared/Theme.swift` holds the same values in code.
 
 ## Build
 
