@@ -1,6 +1,7 @@
 import SwiftData
 import SwiftUI
 import TipKit
+import WidgetKit
 
 #if DEBUG
     import VisualizeTouches
@@ -15,7 +16,20 @@ struct RoostApp: App {
     init() {
         Preferences.register()
         try? Tips.configure([.displayFrequency(.immediate)])
+        SessionPresence.endOrphans()
+        Self.publishMacs()
+        Task(priority: .utility) { await FieldReports.shared.collect() }
+    }
+
+    static func publishMacs() {
+        let hosts =
+            (try? container.mainContext.fetch(FetchDescriptor<SavedHost>(sortBy: [SortDescriptor(\.name)]))) ?? []
+        let changed = MacDirectory.save(
+            hosts.map { MacRecord(id: $0.keychainAccount, name: $0.name, highPerformance: $0.highPerformance) })
+        guard changed else { return }
         RoostShortcuts.updateAppShortcutParameters()
+        WidgetCenter.shared.reloadAllTimelines()
+        ControlCenter.shared.reloadAllControls()
     }
 
     var body: some Scene {
@@ -45,5 +59,9 @@ final class SavedHost {
         self.username = username
     }
 
-    var keychainAccount: String { "\(username)@\(address):\(port)" }
+    var keychainAccount: String { Self.keychainAccount(username: username, address: address, port: port) }
+
+    static func keychainAccount(username: String, address: String, port: Int) -> String {
+        "\(username)@\(address):\(port)"
+    }
 }

@@ -28,6 +28,7 @@ public enum HPEvent: Sendable {
     case clipboard(String)
     case audio([UInt8])
     case stats(HPLinkStats)
+    case recovered(HPKeyframeRecovery)
     case disconnected(String?)
 }
 
@@ -84,6 +85,7 @@ public actor HPSession {
     static let lossHold = 0.015
     private var depacketizer = HPHEVCDepacketizer()
     private var policy = HPKeyframePolicy()
+    private var recoveryClock = HPRecoveryClock()
     private var decoder: HPVideoDecoder!
     private var firSequence: UInt8 = 0
     private var ticks = 0
@@ -536,6 +538,7 @@ public actor HPSession {
         roostSignposter.endInterval("Decode", decode)
         if !decoder.isWaitingForIRAP, batch.units.contains(where: { $0.tile == 0 && $0.isIRAP }) {
             policy.noteKeyframe()
+            if let recovery = recoveryClock.keyframe(at: now) { continuation.yield(.recovered(recovery)) }
         }
         for output in outputs {
             switch output {
@@ -579,7 +582,9 @@ public actor HPSession {
 
     private func requestKeyframe(tiles: [Int], reason: HPKeyframeReason, now: Double) {
         guard currentGroup != nil else { return }
-        sendKeyframeRequests(policy.request(tiles: tiles, reason: reason, at: now))
+        let granted = policy.request(tiles: tiles, reason: reason, at: now)
+        recoveryClock.requested(granted.count, reason: reason, at: now)
+        sendKeyframeRequests(granted)
     }
 
     private func sendKeyframeRequests(_ tiles: [Int]) {
@@ -605,8 +610,12 @@ public actor HPSession {
                 let recovery = policy.poll(
                     now: now, lastPicture: lastPicture, tileCount: tileCount,
                     awaitingKeyframe: decoder.isWaitingForIRAP)
+                recoveryClock.requested(recovery.requests.count, reason: .stall, at: now)
                 sendKeyframeRequests(recovery.requests)
-                if recovery.restartsDecoder { decoder.restart() }
+                if recovery.restartsDecoder {
+                    decoder.restart()
+                    recoveryClock.noteRestart()
+                }
             }
             if elapsed >= 500 {
                 elapsed = 0

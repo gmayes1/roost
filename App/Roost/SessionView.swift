@@ -28,6 +28,7 @@ struct SessionView: View {
     @State private var showSettings = false
     @AppStorage(Preferences.fillWhenOpen) private var fillWhenOpen = true
     @AppStorage(Preferences.haptics) private var haptics = true
+    @AppStorage(Preferences.sharpenPicture) private var sharpenPicture = true
     @State private var gestures = GestureScratch()
     @State private var feedback = TouchFeedback()
     @State private var softKeyboard = false
@@ -972,6 +973,7 @@ extension SessionView {
                 if scenePhase != .active { hardware.releaseHeldKeys() }
                 model.sceneChanged(scenePhase)
             }
+            .onChange(of: sharpenPicture) { model.display?.sharpensUpscaling = sharpenPicture }
             .onChange(of: model.canResize) {
                 if isDisplayMode, fillSize != .zero {
                     model.matchDesktop(aspect: fillSize.width / max(fillSize.height, 1))

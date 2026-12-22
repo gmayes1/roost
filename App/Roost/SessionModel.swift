@@ -100,7 +100,9 @@ final class SessionModel: Identifiable {
 
     let id = UUID()
     let title: String
-    private(set) var phase: Phase = .connecting
+    private(set) var phase: Phase = .connecting {
+        didSet { if phase != oldValue { publishPresence() } }
+    }
     private(set) var hasFrame = false
     @ObservationIgnored private(set) var cursor: RemoteCursor?
     @ObservationIgnored let display: RemoteDisplay?
@@ -128,12 +130,18 @@ final class SessionModel: Identifiable {
     @ObservationIgnored private var audio: HPAudioPlayer?
     @ObservationIgnored private var viewport = CGSize(width: 951, height: 669)
     @ObservationIgnored private var resizeTask: Task<Void, Never>?
-    private(set) var isHighPerformance = false
+    private(set) var isHighPerformance = false {
+        didSet { if isHighPerformance != oldValue { publishPresence() } }
+    }
     private(set) var fallbackReason: String?
     private(set) var framesPerSecond = 0
     private(set) var linkStats: HPLinkStats?
     @ObservationIgnored private var governor = HPQualityGovernor()
-    private(set) var streamScale = 2.0
+    private(set) var streamScale = 2.0 {
+        didSet { if streamScale != oldValue { publishPresence() } }
+    }
+    @ObservationIgnored private let presence = SessionPresence()
+    @ObservationIgnored private var isSuspended = false
     private(set) var stage = ""
     var stickyModifiers: [UInt32] = []
     private(set) var clickCount = 0
@@ -175,6 +183,7 @@ final class SessionModel: Identifiable {
         self.password = password
         display = try? RemoteDisplay()
         display?.setCursor(.dot)
+        display?.sharpensUpscaling = Preferences.bool(Preferences.sharpenPicture)
         display?.attachProbe(probe)
         pictureInPicture.onStart = { [weak self] in self?.refresh() }
         display?.onLostUpdates { [weak self] in
@@ -215,6 +224,19 @@ final class SessionModel: Identifiable {
                 }
             }
         }
+    }
+
+    private func publishPresence() {
+        let status: SessionAttributes.Status
+        switch phase {
+        case .connected: status = .connected
+        case .reconnecting: status = isSuspended ? .paused : .reconnecting
+        case .connecting: return
+        case .disconnected:
+            presence.end()
+            return
+        }
+        presence.show(status, macName: title, highPerformance: isHighPerformance, scale: streamScale)
     }
 
     func takeStickyModifiers() -> [UInt32] {
@@ -482,10 +504,12 @@ final class SessionModel: Identifiable {
             }
         case .active:
             isActive = true
+            isSuspended = false
             endBackgroundTask()
             if session == nil, everConnected, !userClosed {
                 attempts = 0
                 phase = .reconnecting
+                publishPresence()
                 open()
             }
         default:
@@ -497,8 +521,11 @@ final class SessionModel: Identifiable {
         let session = session
         self.session = nil
         listener?.cancel()
+        isSuspended = true
         phase = .reconnecting
+        publishPresence()
         Task { [weak self] in
+            await self?.presence.settle()
             await session?.stop()
             self?.endBackgroundTask()
         }
@@ -603,6 +630,8 @@ final class SessionModel: Identifiable {
         case .stats(let stats):
             linkStats = stats
             if let scale = governor.observe(stats) { adapt(to: scale) }
+        case .recovered(let recovery):
+            Task { await FieldReports.shared.note(recovery) }
         case .audio(let packet):
             if Preferences.bool(Preferences.playAudio) { audio?.enqueue(packet) }
         case .disconnected(let reason):

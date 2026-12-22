@@ -16,7 +16,12 @@ struct SettingsView: View {
     @AppStorage(Preferences.haptics) private var haptics = true
     @AppStorage(Preferences.showBadge) private var showBadge = true
     @AppStorage(Preferences.showLatency) private var showLatency = true
+    @AppStorage(Preferences.sharpenPicture) private var sharpenPicture = true
+    @AppStorage(Preferences.requireFaceID) private var requireFaceID = true
     @State private var tipsReset = false
+    @State private var reports: [URL] = []
+    @State private var changingProtection = false
+    @State private var protectionError: SessionError?
 
     var body: some View {
         NavigationStack {
@@ -68,6 +73,14 @@ struct SettingsView: View {
                             Image(systemName: "aspectratio")
                         }
                     }
+                    Toggle(isOn: $sharpenPicture) {
+                        Label {
+                            Text("Sharpen the Picture")
+                            Text("Upscales with MetalFX when the Mac sends fewer pixels than this screen has")
+                        } icon: {
+                            Image(systemName: "sparkles.rectangle.stack")
+                        }
+                    }
                     Toggle(isOn: $showBadge) {
                         Label("Show Connection Info on Connect", systemImage: "gauge.with.dots.needle.67percent")
                     }
@@ -116,6 +129,24 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle(isOn: protection) {
+                        Label {
+                            Text("Require Face ID to Connect")
+                            Text("Your passcode works too")
+                        } icon: {
+                            Image(systemName: "faceid")
+                        }
+                    }
+                    .disabled(changingProtection || !PasswordVault.canAuthenticate)
+                } header: {
+                    Text("Security")
+                } footer: {
+                    if !PasswordVault.canAuthenticate {
+                        Text("Set a passcode on this iPhone to use this.")
+                    }
+                }
+
+                Section {
                     ShortcutsLink()
                         .shortcutsLinkStyle(.automaticOutline)
                         .frame(maxWidth: .infinity)
@@ -151,6 +182,16 @@ struct SettingsView: View {
                     } label: {
                         Label("Setting Up a Mac", systemImage: "questionmark.circle")
                     }
+                    if !reports.isEmpty {
+                        ShareLink(items: reports) {
+                            Label {
+                                Text("Share Performance Reports")
+                                Text("^[\(reports.count) file](inflect: true), kept only on this iPhone")
+                            } icon: {
+                                Image(systemName: "waveform.path.ecg.rectangle")
+                            }
+                        }
+                    }
                     LabeledContent(
                         "Version",
                         value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
@@ -161,9 +202,32 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
+            .task { reports = await FieldReports.shared.files() }
+            .alert(protectionError?.title ?? "Not Changed", item: $protectionError) { _ in
+                Button("OK") {}
+            } message: { error in
+                Text(error.message)
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done", role: .confirm) { dismiss() }
+                }
+            }
+        }
+    }
+
+    private var protection: Binding<Bool> {
+        Binding {
+            requireFaceID && PasswordVault.canAuthenticate
+        } set: { on in
+            changingProtection = true
+            Task {
+                defer { changingProtection = false }
+                do {
+                    try await PasswordVault.setRequiresFaceID(on, accounts: MacDirectory.load().map(\.id))
+                } catch {
+                    guard !PasswordVault.isCancellation(error) else { return }
+                    protectionError = SessionError(title: "Not Changed", message: error.localizedDescription)
                 }
             }
         }
