@@ -33,7 +33,10 @@ struct SessionView: View {
     @State private var feedback = TouchFeedback()
     @State private var softKeyboard = false
     @State private var hardware = HardwareInput()
-    @State private var posture: DuoPosture = .unknown
+    @State private var barIsOnSide = false
+    @State private var arrangement = DuoLayout.Arrangement.display
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var fillSize = CGSize.zero
     @FocusState private var focus: Focus?
 
@@ -42,34 +45,27 @@ struct SessionView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geometry in
-                let insets = geometry.safeAreaInsets
-                let content = CGRect(
-                    x: insets.leading, y: insets.top, width: geometry.size.width, height: geometry.size.height)
-                let window = CGSize(
-                    width: geometry.size.width + insets.leading + insets.trailing,
-                    height: geometry.size.height + insets.top + insets.bottom
-                )
-                let aspect = model.remoteSize.height > 0 ? model.remoteSize.width / model.remoteSize.height : 16 / 9
-                switch DuoLayout.make(posture: posture, content: content, window: window, remoteAspect: aspect) {
-                case .display:
-                    displayLayout()
-                case .split(let screen, let deck):
-                    ZStack(alignment: .topLeading) {
-                        Color.black
-                        ScreenCanvas(
-                            model: model, feedback: feedback, gestures: gestures, badge: badge, mode: mode,
-                            size: screen.size, fill: posture == .closed
-                        )
-                        .offset(x: screen.minX, y: screen.minY)
+                let layout = layout(in: geometry)
+                ZStack(alignment: .topLeading) {
+                    Color.black.ignoresSafeArea()
+                    ScreenCanvas(
+                        model: model, feedback: feedback, gestures: gestures, badge: badge, mode: mode,
+                        size: layout.screen.size, fill: fills(layout.arrangement)
+                    )
+                    .offset(x: layout.screen.minX, y: layout.screen.minY)
+                    if let deck = layout.deck {
                         TrackpadDeck(
                             model: model, feedback: feedback, gestures: gestures, size: deck.size,
-                            screenSize: screen.size, showsKeyStrip: posture != .closed
+                            screenSize: layout.screen.size, showsKeyStrip: layout.arrangement == .folded
                         )
                         .offset(x: deck.minX, y: deck.minY)
                     }
                 }
+                .onChange(of: layout, initial: true) { _, new in
+                    if new.arrangement == .display { fillSize = new.screen.size }
+                    arrangement = new.arrangement
+                }
             }
-            .background { HingeObserver { posture = $0 } }
             .background(alignment: .bottom) { keyboardField }
             .focusable()
             .focused($focus, equals: .canvas)
@@ -77,7 +73,11 @@ struct SessionView: View {
             .onKeyPress(phases: .down) { press in
                 handleHardwareKey(press)
             }
-            .navigationTitle(isDisplayMode ? "" : (model.remoteName.isEmpty ? model.title : model.remoteName))
+            .modifier(
+                SessionBar(
+                    isOnSide: $barIsOnSide,
+                    name: isDisplayMode ? "" : (model.remoteName.isEmpty ? model.title : model.remoteName))
+            )
             .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { sessionToolbar }
@@ -97,39 +97,66 @@ struct SessionView: View {
         .modifier(SessionFeedback(view: self))
     }
 
-    private var isDisplayMode: Bool { posture == .unknown || posture == .fullyOpen }
+    private var typingInSideBar: Bool { softKeyboard && barIsOnSide }
+    private var typingInNarrowBar: Bool { typingInSideBar && horizontalSizeClass == .compact }
+    private var isDisplayMode: Bool { arrangement == .display }
 
-    private func displayLayout() -> some View {
-        GeometryReader { full in
-            ScreenCanvas(
-                model: model, feedback: feedback, gestures: gestures, badge: badge, mode: mode, size: full.size,
-                fill: fillWhenOpen
-            )
-            .onChange(of: full.size, initial: true) { _, size in
-                fillSize = size
-                model.matchDesktop(aspect: size.width / max(size.height, 1))
-            }
+    private func layout(in geometry: GeometryProxy) -> DuoLayout {
+        DuoLayout.make(
+            size: geometry.size, topInset: geometry.safeAreaInsets.top, bottomInset: geometry.safeAreaInsets.bottom,
+            fold: geometry.reservedRegions(kind: .division).first?.frame,
+            stacks: horizontalSizeClass == .compact && verticalSizeClass == .regular,
+            remoteAspect: model.remoteSize.height > 0 ? model.remoteSize.width / model.remoteSize.height : 16 / 9)
+    }
+
+    private struct DesktopShape: Equatable {
+        let size: CGSize?
+        let canResize: Bool
+    }
+
+    private var desktopShape: DesktopShape {
+        DesktopShape(size: isDisplayMode ? fillSize : nil, canResize: model.canResize)
+    }
+
+    private func reshapeDesktop() async {
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled else { return }
+        if let size = desktopShape.size {
+            if size.height > 0 { model.matchDesktop(aspect: size.width / size.height) }
+        } else {
+            model.restoreDesktop()
         }
-        .ignoresSafeArea(edges: .vertical)
+    }
+
+    private func fills(_ arrangement: DuoLayout.Arrangement) -> Bool {
+        switch arrangement {
+        case .display: fillWhenOpen
+        case .stacked: true
+        case .folded: false
+        }
     }
 
     @ToolbarContentBuilder
     private var sessionToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            PegMenu(title: "Touch Mode: \(mode.rawValue)", symbol: mode.symbol) {
-                ForEach(Mode.allCases) { choice in
-                    MenuPlank(title: choice.rawValue, symbol: choice.symbol, selected: choice == mode) { mode = choice }
-                }
-            }
+        ToolbarItem(placement: .cancellationAction) {
+            Button("Disconnect", systemImage: "xmark", role: .close) { close() }
+                .buttonStyle(PegButtonStyle(fill: Palette.roof))
         }
         .sharedBackgroundVisibility(.hidden)
-        .visibilityPriority(.high)
+        .axisBehavior(.verticalPreferred)
 
-        if posture == .closed {
+        if !typingInSideBar {
             ToolbarItem {
-                KeysMenu(model: model)
+                PegMenu(title: "Touch Mode: \(mode.rawValue)", symbol: mode.symbol) {
+                    ForEach(Mode.allCases) { choice in
+                        MenuPlank(title: choice.rawValue, symbol: choice.symbol, selected: choice == mode) {
+                            mode = choice
+                        }
+                    }
+                }
             }
             .sharedBackgroundVisibility(.hidden)
+            .axisBehavior(.verticalPreferred)
             .visibilityPriority(.high)
         }
 
@@ -145,32 +172,43 @@ struct SessionView: View {
             .buttonStyle(PegButtonStyle())
         }
         .sharedBackgroundVisibility(.hidden)
+        .axisBehavior(.verticalPreferred)
         .visibilityPriority(.high)
 
-        ToolbarItem {
-            PerformanceButton(model: model) {
-                badge.set(true)
+        if arrangement != .folded, verticalSizeClass == .regular, !typingInSideBar {
+            ToolbarItem {
+                KeysMenu(model: model)
             }
-            .popoverTip(BoltTip())
+            .sharedBackgroundVisibility(.hidden)
+            .axisBehavior(.verticalPreferred)
+            .visibilityPriority(.high)
         }
-        .sharedBackgroundVisibility(.hidden)
-        .visibilityPriority(ToolbarItemVisibilityPriority(higherThan: .high))
 
-        ToolbarItem {
-            PegMenu(title: "More", symbol: "ellipsis") { moreMenu }
+        if !typingInSideBar {
+            ToolbarItem {
+                PerformanceButton(model: model) {
+                    badge.set(true)
+                }
+                .popoverTip(BoltTip())
+            }
+            .sharedBackgroundVisibility(.hidden)
+            .axisBehavior(.verticalPreferred)
+            .visibilityPriority(ToolbarItemVisibilityPriority(higherThan: .high))
         }
-        .sharedBackgroundVisibility(.hidden)
-        .visibilityPriority(.high)
 
-        ToolbarItem(placement: .topBarPinnedTrailing) {
-            Button("Disconnect", systemImage: "xmark", role: .close) { close() }
-                .buttonStyle(PegButtonStyle(fill: Palette.roof))
+        if !typingInNarrowBar {
+            ToolbarItem {
+                PegMenu(title: "Mac Controls", symbol: "slider.horizontal.3") { controlsMenu }
+            }
+            .sharedBackgroundVisibility(.hidden)
+            .axisBehavior(.verticalPreferred)
+            .visibilityPriority(.high)
         }
-        .sharedBackgroundVisibility(.hidden)
     }
 
     @ViewBuilder
-    private var moreMenu: some View {
+    private var controlsMenu: some View {
+        if arrangement != .folded, verticalSizeClass == .compact { KeyGrid(model: model) }
         MenuPlank(title: "Connection Info", symbol: "gauge.with.dots.needle.67percent") { badge.toggle() }
         MenuPlank(title: "Right Click", symbol: "cursorarrow.rays") {
             model.click(at: model.pointer, button: .right)
@@ -257,6 +295,18 @@ struct SessionView: View {
     }
 }
 
+private struct SessionBar: ViewModifier {
+    @Binding var isOnSide: Bool
+    let name: String
+    @Environment(\.toolbarVerticalEdge) private var barEdge
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(barEdge == nil ? name : "")
+            .onChange(of: barEdge, initial: true) { isOnSide = barEdge != nil }
+    }
+}
+
 private struct ScreenCanvas: View {
     let model: SessionModel
     let feedback: TouchFeedback
@@ -276,7 +326,7 @@ private struct ScreenCanvas: View {
             ConnectingOverlay(model: model)
         }
         .overlay(alignment: .bottomTrailing) {
-            if showLatency {
+            if showLatency, !badge.isVisible || size.width > 560 {
                 LatencyReadout(model: model)
                     .padding(Space.m)
             }
@@ -657,29 +707,37 @@ private struct KeysMenu: View {
         PegMenu(
             title: "Keys", symbol: "command", fill: model.stickyModifiers.isEmpty ? Palette.cream : Palette.yolk
         ) {
-            VStack(alignment: .leading, spacing: Space.m) {
-                MenuHeading(title: "Hold for the Next Key")
-                HStack(spacing: Space.s) {
-                    ModifierToggle(model: model, title: "⌘", keysym: Keysym.command)
-                    ModifierToggle(model: model, title: "⌥", keysym: Keysym.option)
-                    ModifierToggle(model: model, title: "⌃", keysym: Keysym.control)
-                    ModifierToggle(model: model, title: "⇧", keysym: Keysym.shift)
-                }
-                HStack(spacing: Space.s) {
-                    key("esc", Keysym.escape)
-                    key("tab", Keysym.tab)
-                    key("return", Keysym.returnKey)
-                }
-                HStack(spacing: Space.s) {
-                    key("←", Keysym.left)
-                    key("↑", Keysym.up)
-                    key("↓", Keysym.down)
-                    key("→", Keysym.right)
-                }
-            }
-            .padding(.horizontal, Space.s)
-            .padding(.bottom, Space.m)
+            KeyGrid(model: model)
         }
+    }
+}
+
+private struct KeyGrid: View {
+    let model: SessionModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            MenuHeading(title: "Hold for the Next Key")
+            HStack(spacing: Space.s) {
+                ModifierToggle(model: model, title: "⌘", keysym: Keysym.command)
+                ModifierToggle(model: model, title: "⌥", keysym: Keysym.option)
+                ModifierToggle(model: model, title: "⌃", keysym: Keysym.control)
+                ModifierToggle(model: model, title: "⇧", keysym: Keysym.shift)
+            }
+            HStack(spacing: Space.s) {
+                key("esc", Keysym.escape)
+                key("tab", Keysym.tab)
+                key("return", Keysym.returnKey)
+            }
+            HStack(spacing: Space.s) {
+                key("←", Keysym.left)
+                key("↑", Keysym.up)
+                key("↓", Keysym.down)
+                key("→", Keysym.right)
+            }
+        }
+        .padding(.horizontal, Space.s)
+        .padding(.bottom, Space.m)
     }
 
     private func key(_ title: String, _ keysym: UInt32) -> some View {
@@ -948,23 +1006,14 @@ extension SessionView {
                 default: return nil
                 }
             }
-            .onChange(of: posture) {
+            .onChange(of: arrangement) {
                 model.framing.reset(animated: false)
-                if isDisplayMode {
-                    model.matchDesktop(aspect: fillSize.width / max(fillSize.height, 1))
-                } else {
-                    model.restoreDesktop()
-                }
             }
+            .task(id: desktopShape) { await reshapeDesktop() }
             .onChange(of: scenePhase) {
                 if scenePhase != .active { hardware.releaseHeldKeys() }
                 model.sceneChanged(scenePhase)
             }
             .onChange(of: sharpenPicture) { model.display?.sharpensUpscaling = sharpenPicture }
-            .onChange(of: model.canResize) {
-                if isDisplayMode, fillSize != .zero {
-                    model.matchDesktop(aspect: fillSize.width / max(fillSize.height, 1))
-                }
-            }
     }
 }

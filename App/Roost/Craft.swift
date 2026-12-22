@@ -63,16 +63,17 @@ struct PegButtonStyle: ButtonStyle {
     var fill = Palette.cream
     var ink = Palette.ink
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         let down = configuration.isPressed
         configuration.label
             .labelStyle(.iconOnly)
             .font(.body.weight(.bold))
-            .foregroundStyle(ink)
+            .foregroundStyle(isEnabled ? ink : Palette.bark)
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .frame(width: 40, height: 40)
-            .background(fill, in: .circle)
+            .background(isEnabled ? fill : Palette.sand, in: .circle)
             .offset(y: down ? 3 : 0)
             .background { Circle().fill(Palette.ink.opacity(0.55)).offset(y: 3) }
             .frame(width: 44, height: 47)
@@ -349,24 +350,73 @@ struct Board<Content: View>: View {
     }
 }
 
-struct BoardScreen<Leading: View, Trailing: View, Content: View>: View {
+struct BoardScreen<Content: View, Bar: ToolbarContent>: View {
     let title: LocalizedStringKey
-    @ViewBuilder let leading: Leading
-    @ViewBuilder let trailing: Trailing
+    @ViewBuilder let content: Content
+    @ToolbarContentBuilder let bar: Bar
+
+    var body: some View {
+        NavigationStack {
+            Board { content }
+                .background { Wall().ignoresSafeArea() }
+                .signed(title, font: .title)
+                .toolbar { bar }
+        }
+    }
+}
+
+private struct SignedScreen: ViewModifier {
+    let title: LocalizedStringKey
+    let font: Font
+    @Environment(\.toolbarVerticalEdge) private var barEdge
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaBar(edge: .top) {
+                if barEdge != nil {
+                    Signboard(title: title, font: font)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Space.l)
+                        .padding(.vertical, Space.s)
+                }
+            }
+            .toolbar {
+                if barEdge == nil {
+                    ToolbarItem(placement: .title) {
+                        Signboard(title: title, font: font).fixedSize()
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+            }
+            .toolbarTitleDisplayMode(.inline)
+            .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+    }
+}
+
+extension View {
+    func signed(_ title: LocalizedStringKey, font: Font = .largeTitle) -> some View {
+        modifier(SignedScreen(title: title, font: font))
+    }
+}
+
+struct ClearOfFold<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        Board { content }
-            .safeAreaBar(edge: .top) {
-                HStack(spacing: Space.m) {
-                    leading
-                    Signboard(title: title, font: .title)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    trailing
-                }
-                .padding(.horizontal, Space.l)
-                .padding(.vertical, Space.m)
-            }
-            .background { Wall().ignoresSafeArea() }
+        GeometryReader { proxy in
+            let area = clearArea(in: proxy)
+            content
+                .frame(width: area.width, height: area.height)
+                .offset(x: area.minX, y: area.minY)
+        }
+    }
+
+    private func clearArea(in proxy: GeometryProxy) -> CGRect {
+        let whole = CGRect(origin: .zero, size: proxy.size)
+        guard let fold = proxy.reservedRegions(kind: .division).first?.frame else { return whole }
+        if fold.height > fold.width {
+            return CGRect(x: fold.maxX, y: 0, width: max(whole.width - fold.maxX, 0), height: whole.height)
+        }
+        return CGRect(x: 0, y: fold.maxY, width: whole.width, height: max(whole.height - fold.maxY, 0))
     }
 }
