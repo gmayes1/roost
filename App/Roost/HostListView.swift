@@ -21,7 +21,7 @@ struct HostListView: View {
     private let requests = ConnectionRequests.shared
 
     var body: some View {
-        ScrollView {
+        NavigationStack {
             MacWall {
                 ForEach(hosts) { host in box(for: host) }
                 ForEach(unsaved) { mac in
@@ -35,21 +35,29 @@ struct HostListView: View {
                     .transition(.scale(scale: 0.9).combined(with: .opacity))
                 }
             }
-            .padding(.horizontal, Space.l)
-            .padding(.vertical, Space.m)
-        }
-        .safeAreaBar(edge: .top) {
-            HStack(spacing: Space.m) {
-                Signboard(title: "Roost")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Settings", systemImage: "gearshape.fill") { showSettings = true }
-                Button("Add Mac", systemImage: "plus") { editing = HostDraft() }
+            .overlay {
+                if hosts.isEmpty, nearby.macs.isEmpty {
+                    ClearOfFold { VacantWall { editing = HostDraft() } }
+                }
             }
-            .buttonStyle(PegButtonStyle())
-            .padding(.horizontal, Space.l)
-            .padding(.vertical, Space.s)
+            .background { Wall().ignoresSafeArea() }
+            .signed("Roost")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Settings", systemImage: "gearshape.fill") { showSettings = true }
+                        .buttonStyle(PegButtonStyle())
+                }
+                .sharedBackgroundVisibility(.hidden)
+                .axisBehavior(.verticalPreferred)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Add Mac", systemImage: "plus") { editing = HostDraft() }
+                        .buttonStyle(PegButtonStyle())
+                }
+                .sharedBackgroundVisibility(.hidden)
+                .axisBehavior(.verticalPreferred)
+                .visibilityPriority(.high)
+            }
         }
-        .background { Wall().ignoresSafeArea() }
         .animation(Motion.arrive, value: nearby.macs)
         .task(id: watched) { await keepWatch() }
         .onAppear {
@@ -67,9 +75,6 @@ struct HostListView: View {
             guard let host = hosts.first(where: { $0.keychainAccount == id }) else { return }
             guard session == nil || sessionAccount != id else { return }
             Task { await connect(host) }
-        }
-        .overlay {
-            if hosts.isEmpty, nearby.macs.isEmpty { VacantWall { editing = HostDraft() } }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(item: $editing) { draft in
@@ -276,19 +281,6 @@ private struct HostEditor: View {
 
     var body: some View {
         BoardScreen(title: draft.existing == nil ? "Add Mac" : "Edit Mac") {
-            Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
-                .buttonStyle(PegButtonStyle())
-        } trailing: {
-            Button("Save") {
-                var saved = draft
-                saved.address = saved.address.trimmingCharacters(in: .whitespaces)
-                if saved.name.isEmpty { saved.name = saved.address }
-                onSave(saved)
-                dismiss()
-            }
-            .buttonStyle(PlankButtonStyle())
-            .disabled(!draft.isValid)
-        } content: {
             Section {
                 TextField("Name", text: $draft.name, prompt: hint("Mac Studio"))
                 TextField("Address", text: $draft.address, prompt: hint("my-mac.tailnet.ts.net"))
@@ -336,6 +328,26 @@ private struct HostEditor: View {
                     Text("Screen Sharing must be on in System Settings → General → Sharing.")
                 }
             }
+        } bar: {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
+                    .buttonStyle(PegButtonStyle())
+            }
+            .sharedBackgroundVisibility(.hidden)
+            .axisBehavior(.verticalPreferred)
+            ToolbarItem(placement: .topBarPinnedTrailing) {
+                Button("Save", systemImage: "checkmark") {
+                    var saved = draft
+                    saved.address = saved.address.trimmingCharacters(in: .whitespaces)
+                    if saved.name.isEmpty { saved.name = saved.address }
+                    onSave(saved)
+                    dismiss()
+                }
+                .buttonStyle(PegButtonStyle(fill: Palette.yolk))
+                .disabled(!draft.isValid)
+            }
+            .sharedBackgroundVisibility(.hidden)
+            .axisBehavior(.verticalPreferred)
         }
     }
 

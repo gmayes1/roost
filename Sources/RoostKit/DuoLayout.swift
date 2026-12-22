@@ -1,49 +1,55 @@
 import CoreGraphics
 
-public enum DuoPosture: Sendable, Equatable {
-    case unknown
-    case closed
-    case partiallyOpen
-    case fullyOpen
-}
+public struct DuoLayout: Equatable, Sendable {
+    public enum Arrangement: Sendable, Equatable {
+        case display
+        case stacked
+        case folded
+    }
 
-public enum DuoLayout: Equatable, Sendable {
-    case display
-    case split(screen: CGRect, deck: CGRect)
-
-    public static let foldGap: CGFloat = 12
+    public static let stackGap: CGFloat = 12
     public static let deckChrome: CGFloat = 62
-    public static let closedPadFraction: CGFloat = 0.25
+    public static let stackedPadFraction: CGFloat = 0.25
 
-    public static func make(posture: DuoPosture, content: CGRect, window: CGSize, remoteAspect: CGFloat) -> DuoLayout {
-        let local = CGRect(origin: .zero, size: content.size)
-        switch posture {
-        case .unknown, .fullyOpen:
-            return .display
-        case .partiallyOpen:
-            if window.height > window.width {
-                let fold = window.height / 2 - content.minY
-                guard fold > 0, fold < local.height else { return .display }
-                let screen = CGRect(x: 0, y: 0, width: local.width, height: fold - foldGap)
-                let deck = CGRect(x: 0, y: fold + foldGap, width: local.width, height: local.height - fold - foldGap)
-                return .split(screen: screen, deck: deck)
-            } else {
-                let fold = window.width / 2 - content.minX
-                guard fold > 0, fold < local.width else { return .display }
-                let screen = CGRect(x: 0, y: 0, width: fold - foldGap, height: local.height)
-                let deck = CGRect(x: fold + foldGap, y: 0, width: local.width - fold - foldGap, height: local.height)
-                return .split(screen: screen, deck: deck)
-            }
-        case .closed:
-            let aspect = remoteAspect > 0 ? remoteAspect : 16 / 9
-            let fitted = (local.width / aspect).rounded()
-            let fittedDeck = local.height - min(fitted, local.height * 0.45) - foldGap
-            let pad = max(fittedDeck - deckChrome, 0) * closedPadFraction
-            let screenHeight = local.height - foldGap - deckChrome - pad
-            let screen = CGRect(x: 0, y: 0, width: local.width, height: screenHeight)
-            let deck = CGRect(
-                x: 0, y: screenHeight + foldGap, width: local.width, height: local.height - screenHeight - foldGap)
-            return .split(screen: screen, deck: deck)
+    public let arrangement: Arrangement
+    public let screen: CGRect
+    public let deck: CGRect?
+
+    public static func make(
+        size: CGSize, topInset: CGFloat = 0, bottomInset: CGFloat = 0, fold: CGRect?, stacks: Bool,
+        remoteAspect: CGFloat
+    ) -> DuoLayout {
+        if stacks { return stacked(size: size, remoteAspect: remoteAspect) }
+        if let fold, let layout = folded(size: size, fold: fold) { return layout }
+        let screen = CGRect(x: 0, y: -topInset, width: size.width, height: size.height + topInset + bottomInset)
+        return DuoLayout(arrangement: .display, screen: screen, deck: nil)
+    }
+
+    private static func folded(size: CGSize, fold: CGRect) -> DuoLayout? {
+        if fold.height > fold.width {
+            guard fold.minX > 0, fold.maxX < size.width else { return nil }
+            return DuoLayout(
+                arrangement: .folded,
+                screen: CGRect(x: 0, y: 0, width: fold.minX, height: size.height),
+                deck: CGRect(x: fold.maxX, y: 0, width: size.width - fold.maxX, height: size.height))
         }
+        guard fold.minY > 0, fold.maxY < size.height else { return nil }
+        return DuoLayout(
+            arrangement: .folded,
+            screen: CGRect(x: 0, y: 0, width: size.width, height: fold.minY),
+            deck: CGRect(x: 0, y: fold.maxY, width: size.width, height: size.height - fold.maxY))
+    }
+
+    private static func stacked(size: CGSize, remoteAspect: CGFloat) -> DuoLayout {
+        let aspect = remoteAspect > 0 ? remoteAspect : 16 / 9
+        let fitted = (size.width / aspect).rounded()
+        let fittedDeck = size.height - min(fitted, size.height * 0.45) - stackGap
+        let pad = max(fittedDeck - deckChrome, 0) * stackedPadFraction
+        let screenHeight = max(size.height - stackGap - deckChrome - pad, 0)
+        let top = screenHeight + stackGap
+        return DuoLayout(
+            arrangement: .stacked,
+            screen: CGRect(x: 0, y: 0, width: size.width, height: screenHeight),
+            deck: CGRect(x: 0, y: top, width: size.width, height: max(size.height - top, 0)))
     }
 }

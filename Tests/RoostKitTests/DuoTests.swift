@@ -6,51 +6,58 @@ import Testing
 @Suite struct DuoLayoutTests {
     let aspect: CGFloat = 16 / 9
 
-    @Test func `Open is display`() {
+    @Test func `Roomy window shows the picture under the bars`() {
         let layout = DuoLayout.make(
-            posture: .fullyOpen, content: CGRect(x: 0, y: 82, width: 867, height: 553),
-            window: CGSize(width: 951, height: 669), remoteAspect: aspect)
-        #expect(layout == .display)
+            size: CGSize(width: 867, height: 553), topInset: 82, bottomInset: 34, fold: nil, stacks: false,
+            remoteAspect: aspect)
+        #expect(layout.arrangement == .display)
+        #expect(layout.screen == CGRect(x: 0, y: -82, width: 867, height: 669))
+        #expect(layout.deck == nil)
     }
 
-    @Test func `Unknown hinge is display`() {
+    @Test func `Sideways fold puts the deck below it`() throws {
+        let fold = CGRect(x: 0, y: 380, width: 669, height: 27)
         let layout = DuoLayout.make(
-            posture: .unknown, content: CGRect(x: 0, y: 0, width: 382, height: 644),
-            window: CGSize(width: 466, height: 678), remoteAspect: aspect)
-        #expect(layout == .display)
+            size: CGSize(width: 669, height: 835), topInset: 82, fold: fold, stacks: false, remoteAspect: aspect)
+        let deck = try #require(layout.deck)
+        #expect(layout.arrangement == .folded)
+        #expect(layout.screen == CGRect(x: 0, y: 0, width: 669, height: 380))
+        #expect(deck == CGRect(x: 0, y: 407, width: 669, height: 428))
     }
 
-    @Test func `Half open portrait splits at horizontal fold`() throws {
+    @Test func `Upright fold puts the deck beside it`() throws {
+        let fold = CGRect(x: 462, y: 0, width: 27, height: 635)
         let layout = DuoLayout.make(
-            posture: .partiallyOpen, content: CGRect(x: 0, y: 82, width: 669, height: 835),
-            window: CGSize(width: 669, height: 951), remoteAspect: aspect)
-        let (screen, deck) = try #require(layout.split)
-        let fold: CGFloat = 951.0 / 2 - 82
-        #expect(screen == CGRect(x: 0, y: 0, width: 669, height: fold - DuoLayout.foldGap))
-        #expect(deck.minY == fold + DuoLayout.foldGap)
-        #expect(deck.maxY == 835)
+            size: CGSize(width: 867, height: 635), fold: fold, stacks: false, remoteAspect: aspect)
+        let deck = try #require(layout.deck)
+        #expect(layout.screen == CGRect(x: 0, y: 0, width: 462, height: 635))
+        #expect(deck == CGRect(x: 489, y: 0, width: 378, height: 635))
     }
 
-    @Test func `Half open landscape splits at vertical fold`() throws {
+    @Test func `Narrow window ignores a fold reported while closing`() {
         let layout = DuoLayout.make(
-            posture: .partiallyOpen, content: CGRect(x: 0, y: 0, width: 867, height: 635),
-            window: CGSize(width: 951, height: 669), remoteAspect: aspect)
-        let (screen, deck) = try #require(layout.split)
-        #expect(screen.width == 951.0 / 2 - DuoLayout.foldGap)
-        #expect(deck.minX == 951.0 / 2 + DuoLayout.foldGap)
-        #expect(deck.maxX == 867)
+            size: CGSize(width: 390, height: 635), fold: CGRect(x: 0, y: 455, width: 669, height: 40), stacks: true,
+            remoteAspect: aspect)
+        #expect(layout.arrangement == .stacked)
     }
 
-    @Test func `Closed puts screen on top and deck below`() throws {
+    @Test func `Narrow window puts screen on top and deck below`() throws {
         let layout = DuoLayout.make(
-            posture: .closed, content: CGRect(x: 0, y: 0, width: 382, height: 644),
-            window: CGSize(width: 466, height: 678), remoteAspect: aspect)
-        let (screen, deck) = try #require(layout.split)
-        let fittedPad = 644 - (382 / aspect).rounded() - DuoLayout.foldGap - DuoLayout.deckChrome
+            size: CGSize(width: 382, height: 644), fold: nil, stacks: true, remoteAspect: aspect)
+        let deck = try #require(layout.deck)
+        let fittedPad = 644 - (382 / aspect).rounded() - DuoLayout.stackGap - DuoLayout.deckChrome
         #expect(deck.height - DuoLayout.deckChrome == fittedPad * 0.25)
-        #expect(deck.minY == screen.maxY + DuoLayout.foldGap)
+        #expect(deck.minY == layout.screen.maxY + DuoLayout.stackGap)
         #expect(deck.maxY == 644)
-        #expect(screen.height > (382 / aspect).rounded())
+        #expect(layout.screen.height > (382 / aspect).rounded())
+    }
+
+    @Test(arguments: [0, 40, 120])
+    func `Keyboard squeezing a narrow window never makes a negative size`(height: CGFloat) throws {
+        let layout = DuoLayout.make(
+            size: CGSize(width: 382, height: height), fold: nil, stacks: true, remoteAspect: aspect)
+        #expect(layout.screen.height >= 0)
+        #expect(try #require(layout.deck).height >= 0)
     }
 }
 
@@ -168,12 +175,5 @@ import Testing
         _ = wheel.ticks(for: CGPoint(x: 0, y: 9))
         wheel.begin()
         #expect(wheel.ticks(for: CGPoint(x: 0, y: 9)) == (0, 0))
-    }
-}
-
-extension DuoLayout {
-    fileprivate var split: (screen: CGRect, deck: CGRect)? {
-        if case .split(let screen, let deck) = self { return (screen, deck) }
-        return nil
     }
 }

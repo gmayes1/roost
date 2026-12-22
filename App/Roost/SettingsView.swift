@@ -25,11 +25,6 @@ struct SettingsView: View {
 
     var body: some View {
         BoardScreen(title: "Settings") {
-            EmptyView()
-        } trailing: {
-            Button("Done") { dismiss() }
-                .buttonStyle(PlankButtonStyle())
-        } content: {
             Section {
                 ChoicePegs(
                     title: "Touch Starts In", symbol: "hand.tap.fill",
@@ -195,6 +190,13 @@ struct SettingsView: View {
             } header: {
                 Text("Help")
             }
+        } bar: {
+            ToolbarItem(placement: .topBarPinnedTrailing) {
+                Button("Done", systemImage: "checkmark") { dismiss() }
+                    .buttonStyle(PegButtonStyle(fill: Palette.yolk))
+            }
+            .sharedBackgroundVisibility(.hidden)
+            .axisBehavior(.verticalPreferred)
         }
         .task { reports = await FieldReports.shared.files() }
         .notice(error: $protectionError)

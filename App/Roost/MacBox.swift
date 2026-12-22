@@ -14,25 +14,53 @@ enum Presence {
 
 struct WallLayout: Layout {
     var minimum: CGFloat
+    var fold: CGRect?
     var spacing: CGFloat = Space.l
     var maximum: CGFloat = 260
     var stagger: CGFloat = 28
 
+    private struct Panel {
+        let start: CGFloat
+        let width: CGFloat
+    }
+
+    private func panels(width: CGFloat) -> [Panel] {
+        guard let fold, fold.height > fold.width, fold.minX > minimum, width - fold.maxX > minimum else {
+            return [Panel(start: 0, width: width)]
+        }
+        return [Panel(start: 0, width: fold.minX), Panel(start: fold.maxX, width: width - fold.maxX)]
+    }
+
+    private func columns(width: CGFloat, boxes: Int) -> [Panel] {
+        let panels = panels(width: width)
+        let narrowest = panels.map(\.width).min() ?? width
+        let fitting = Int((narrowest + spacing) / (minimum + spacing))
+        let splits = panels.count == 1 && fitting > 1 && boxes > fitting
+        let even = splits ? fitting - fitting % 2 : max(fitting, 1)
+        let most = min(even, 4 / panels.count)
+        let counts = panels.indices.map { min(most, max((boxes + panels.count - 1 - $0) / panels.count, 0)) }
+        let widest = CGFloat(max(counts.max() ?? 1, 1))
+        let column = min((narrowest - spacing * (widest - 1)) / widest, max(maximum, minimum))
+        return zip(panels, counts).flatMap { panel, count in
+            let margin = (panel.width - column * CGFloat(count) - spacing * CGFloat(count - 1)) / 2
+            return (0..<count).map {
+                Panel(start: panel.start + margin + CGFloat($0) * (column + spacing), width: column)
+            }
+        }
+    }
+
     private func arrange(_ subviews: Subviews, width: CGFloat) -> (frames: [CGRect], height: CGFloat) {
-        let count = max(1, min(Int((width + spacing) / (minimum + spacing)), 5, subviews.count))
-        let fair = (width - spacing * CGFloat(count - 1)) / CGFloat(count)
-        let column = min(fair, max(maximum, minimum))
-        let margin = (width - column * CGFloat(count) - spacing * CGFloat(count - 1)) / 2
-        var bottoms = (0..<count).map { $0.isMultiple(of: 2) ? 0 : stagger }
+        let columns = columns(width: width, boxes: subviews.count)
+        var bottoms = columns.indices.map { $0.isMultiple(of: 2) ? 0 : stagger }
         var frames: [CGRect] = []
         for (index, view) in subviews.enumerated() {
-            let target = index < count ? index : bottoms.indices.min { bottoms[$0] < bottoms[$1] } ?? 0
-            let height = view.sizeThatFits(ProposedViewSize(width: column, height: nil)).height
-            frames.append(
-                CGRect(
-                    x: margin + CGFloat(target) * (column + spacing), y: bottoms[target], width: column, height: height)
-            )
-            bottoms[target] += height + spacing * 1.5
+            let target = index < columns.count ? index : bottoms.indices.min { bottoms[$0] < bottoms[$1] } ?? 0
+            let column = columns[target]
+            let height = view.sizeThatFits(ProposedViewSize(width: column.width, height: nil)).height
+            var top = bottoms[target]
+            if let fold, fold.width >= fold.height, top < fold.maxY, top + height > fold.minY { top = fold.maxY }
+            frames.append(CGRect(x: column.start, y: top, width: column.width, height: height))
+            bottoms[target] = top + height + spacing * 1.5
         }
         return (frames, frames.map(\.maxY).max() ?? 0)
     }
@@ -56,7 +84,14 @@ struct MacWall<Content: View>: View {
     @ScaledMetric(relativeTo: .headline) private var minimum: CGFloat = 150
 
     var body: some View {
-        WallLayout(minimum: minimum) { content }
+        GeometryReader { proxy in
+            let fold = proxy.reservedRegions(kind: .division).first?.frame.offsetBy(dx: -Space.l, dy: -Space.m)
+            ScrollView {
+                WallLayout(minimum: minimum, fold: fold) { content }
+                    .padding(.horizontal, Space.l)
+                    .padding(.vertical, Space.m)
+            }
+        }
     }
 }
 

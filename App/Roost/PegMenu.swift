@@ -135,31 +135,35 @@ struct Notice<Actions: View>: View {
     var body: some View {
         ZStack {
             Palette.ink.opacity(0.6).ignoresSafeArea()
-            VStack(spacing: Space.l) {
-                BlinkingHole(awake: !asleep, out: asleep ? 0.3 : 0.8)
-                    .frame(width: 84)
-                Text(title)
-                    .font(.title2.weight(.black).width(.condensed))
-                    .foregroundStyle(Palette.ink)
-                    .accessibilityAddTraits(.isHeader)
-                ViewThatFits(in: .vertical) {
-                    words
-                    ScrollView { words }
-                }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Space.m) { actions }
-                    VStack(spacing: Space.m) { actions }
-                }
-            }
-            .multilineTextAlignment(.center)
-            .padding(Space.xl)
-            .frame(maxWidth: 340)
-            .background { Plate(seed: 14) }
-            .padding(Space.xl)
+            ClearOfFold { card }
         }
         .environment(\.colorScheme, .light)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
+    }
+
+    private var card: some View {
+        VStack(spacing: Space.l) {
+            BlinkingHole(awake: !asleep, out: asleep ? 0.3 : 0.8)
+                .frame(width: 84)
+            Text(title)
+                .font(.title2.weight(.black).width(.condensed))
+                .foregroundStyle(Palette.ink)
+                .accessibilityAddTraits(.isHeader)
+            ViewThatFits(in: .vertical) {
+                words
+                ScrollView { words }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.m) { actions }
+                VStack(spacing: Space.m) { actions }
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(Space.xl)
+        .frame(maxWidth: 340)
+        .background { Plate(seed: 14) }
+        .padding(Space.xl)
     }
 
     private var words: some View {
@@ -209,6 +213,7 @@ struct BoardTipStyle: TipViewStyle {
                 configuration.message
                     .font(.subheadline)
                     .foregroundStyle(Palette.bark)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button("Close", systemImage: "xmark") { configuration.tip.invalidate(reason: .tipClosed) }

@@ -162,9 +162,20 @@ Text is never drawn through `paintedWood` or `handCut`. Depth is one flat, hard 
 
 ## Layout
 
-- `WallLayout` hangs boxes in columns 150 to 260 pt wide, up to five. The first row runs left to right, then each box goes in the shortest column. Every second column starts 28 pt lower. At large text sizes it becomes one column.
+- `WallLayout` hangs boxes in columns 150 to 260 pt wide, up to four, and an even number once the boxes need more than one row. The first row runs left to right, then each box goes in the shortest column. Every second column starts 28 pt lower. At large text sizes it becomes one column.
 - `Board` takes ordinary SwiftUI sections and draws them as planks nailed to the wall, at most 600 pt wide.
 - Gaps come from `Space`: 4, 8, 12, 16, 24.
+
+## iPhone Duo
+
+Follows Apple's [Preparing your app for iPhone Duo](https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo) and [Designing for iPhone Duo](https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo).
+
+- Layout reads size classes and the fold's reserved region, never the hinge angle or a device name.
+- `DuoLayout` has three arrangements: the picture alone, the picture over a trackpad in a narrow window, and one on each side of the fold. The picture is the same view in all three.
+- Buttons are toolbar items with `.axisBehavior(.verticalPreferred)`, so they move to the side with the camera. Close comes first. `signed(_:)` puts the screen title in the bar, or above the content when the bar is on the side.
+- Five controls fit beside the outer display in landscape, so the keys move into Mac Controls there. While typing, only the controls that fit stay.
+- The ellipsis belongs to the system's overflow menu. No toolbar item uses it.
+- `WallLayout` and `ClearOfFold` keep boxes and notices off the fold.
 
 ## Components
 
@@ -211,4 +222,4 @@ With Reduce Motion on, birds stay still, roofs stay down and the hole becomes a 
 
 - The keyboard, share sheet, Paste button and Shortcuts button are the system's own. Apple requires its own Paste button to read the clipboard without asking.
 - There is one appearance, for day and night.
-- Checked in the iOS Simulator, including both Duo screens, with a stand-in session. A live session and iPad have not been checked.
+- Checked in the iOS Simulator, in every Duo pose, and on an iPhone and an iPad, with a stand-in session. A live session and Split View have not been checked.
