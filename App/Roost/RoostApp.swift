@@ -36,6 +36,7 @@ struct RoostApp: App {
         WindowGroup {
             HostListView()
                 .tint(Palette.yolk)
+                .tipViewStyle(BoardTipStyle())
                 .preferredColorScheme(.dark)
                 #if DEBUG
                     .visualizeTouches()

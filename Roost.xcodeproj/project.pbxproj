@@ -26,6 +26,7 @@
 		4D4D13DACF96FDDFB632DAB2 /* RoostWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 461ABDFD3EB0E2F13DDC917C /* RoostWidgets.swift */; };
 		5C2B267B196ABDD1C06FCB51 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 09929F93AA80C1A91858E247 /* PrivacyInfo.xcprivacy */; };
 		72C7F37E6C13FC9F82ED9416 /* MacDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48DAFC1BC263DA84C5A2CE5A /* MacDirectory.swift */; };
+		73CC2B667E8C97831DB556D8 /* PegMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5122C1489D7630E7B4EC27E1 /* PegMenu.swift */; };
 		7A587D04F7DF6175337F8025 /* KeyInputField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0562BA0FA3E1D78709AFAD47 /* KeyInputField.swift */; };
 		804FF4E5FE588EB50F456742 /* Arrival.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE69CCBC10102B23520B8485 /* Arrival.swift */; };
 		8EA9093A02AF0BAD00B71E38 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 82525641BE191DC665B63090 /* AppIcon.icon */; };
@@ -110,6 +111,7 @@
 		487244F6DFBEA6613AF41F8D /* hevc420.mp4 */ = {isa = PBXFileReference; path = hevc420.mp4; sourceTree = "<group>"; };
 		48DAFC1BC263DA84C5A2CE5A /* MacDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDirectory.swift; sourceTree = "<group>"; };
 		4C0BC01CE85EA0C127DA9A4C /* NearbyMacs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyMacs.swift; sourceTree = "<group>"; };
+		5122C1489D7630E7B4EC27E1 /* PegMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PegMenu.swift; sourceTree = "<group>"; };
 		5461ECCF0F60158DB91872B0 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		55BF8CDD473FD2D017920112 /* MetalSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalSurface.swift; sourceTree = "<group>"; };
 		57A095D1226B4968A2F453F6 /* FieldReports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldReports.swift; sourceTree = "<group>"; };
@@ -254,6 +256,7 @@
 				D86123991A96C5E374C88A8E /* MouseGestures.swift */,
 				4C0BC01CE85EA0C127DA9A4C /* NearbyMacs.swift */,
 				B98E9C8F332EA82395E7B6D2 /* PasswordVault.swift */,
+				5122C1489D7630E7B4EC27E1 /* PegMenu.swift */,
 				6FFE5864CF9D887C3431A801 /* PictureInPicture.swift */,
 				39FB08EB879884DE3EE39E1E /* Preferences.swift */,
 				B476C9BA06B9C0F7B12C417B /* Print.metal */,
@@ -437,6 +440,7 @@
 				04B585FA87D47450CEB63613 /* NearbyMacs.swift in Sources */,
 				ABFCA940A856EB8991B0FC9D /* NestBox.swift in Sources */,
 				DA9AE51C6B85FB78F7B04F00 /* PasswordVault.swift in Sources */,
+				73CC2B667E8C97831DB556D8 /* PegMenu.swift in Sources */,
 				03015E259D06C73F5BBCF1AC /* PictureInPicture.swift in Sources */,
 				97E40A2D60ECC927421726E4 /* Preferences.swift in Sources */,
 				A7E14A470CAAFAA389F6749A /* Print.metal in Sources */,
@@ -518,7 +522,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = A6D5H8NV7F;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -648,7 +652,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = A6D5H8NV7F;
 				ENABLE_NS_ASSERTIONS = NO;

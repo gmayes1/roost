@@ -15,18 +15,23 @@ enum Presence {
 struct WallLayout: Layout {
     var minimum: CGFloat
     var spacing: CGFloat = Space.l
+    var maximum: CGFloat = 260
     var stagger: CGFloat = 28
 
     private func arrange(_ subviews: Subviews, width: CGFloat) -> (frames: [CGRect], height: CGFloat) {
-        let count = max(1, min(Int((width + spacing) / (minimum + spacing)), 5))
-        let column = (width - spacing * CGFloat(count - 1)) / CGFloat(count)
+        let count = max(1, min(Int((width + spacing) / (minimum + spacing)), 5, subviews.count))
+        let fair = (width - spacing * CGFloat(count - 1)) / CGFloat(count)
+        let column = min(fair, max(maximum, minimum))
+        let margin = (width - column * CGFloat(count) - spacing * CGFloat(count - 1)) / 2
         var bottoms = (0..<count).map { $0.isMultiple(of: 2) ? 0 : stagger }
         var frames: [CGRect] = []
-        for view in subviews {
-            let target = bottoms.indices.min { bottoms[$0] < bottoms[$1] } ?? 0
+        for (index, view) in subviews.enumerated() {
+            let target = index < count ? index : bottoms.indices.min { bottoms[$0] < bottoms[$1] } ?? 0
             let height = view.sizeThatFits(ProposedViewSize(width: column, height: nil)).height
             frames.append(
-                CGRect(x: CGFloat(target) * (column + spacing), y: bottoms[target], width: column, height: height))
+                CGRect(
+                    x: margin + CGFloat(target) * (column + spacing), y: bottoms[target], width: column, height: height)
+            )
             bottoms[target] += height + spacing * 1.5
         }
         return (frames, frames.map(\.maxY).max() ?? 0)

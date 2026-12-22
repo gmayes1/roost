@@ -77,19 +77,20 @@ struct HostListView: View {
                 Task { await save(saved) }
             }
         }
-        .alert(vaultError?.title ?? "Password Unavailable", item: $vaultError) { _ in
-            Button("OK") {}
-        } message: { error in
-            Text(error.message)
-        }
-        .confirmationDialog("Remove this Mac?", item: $hostToDelete) { host in
-            Button("Remove \(host.name)", role: .destructive) {
+        .notice(error: $vaultError)
+        .notice(
+            item: $hostToDelete, asleep: true, title: { "Remove \($0.name)?" },
+            message: { _ in "The Mac and its saved password will be removed from this iPhone." }
+        ) { host in
+            Button("Keep") { hostToDelete = nil }
+                .buttonStyle(PlankButtonStyle(fill: Palette.sand))
+            Button("Remove", role: .destructive) {
+                hostToDelete = nil
                 Keychain.removePassword(for: host.keychainAccount)
                 context.delete(host)
                 saveAndPublish()
             }
-        } message: { host in
-            Text("\(host.name) and its saved password will be removed from this iPhone.")
+            .buttonStyle(PlankButtonStyle(fill: Palette.roof))
         }
         .fullScreenCover(item: $session) { model in
             SessionView(model: model)
@@ -133,12 +134,12 @@ struct HostListView: View {
         .accessibilityValue(Text(presence.label))
         .accessibilityHint("Connects")
         .overlay(alignment: .topTrailing) {
-            Menu("Options for \(host.name)", systemImage: "ellipsis") {
-                Button("Edit", systemImage: "pencil") { editing = HostDraft(host) }
-                Button("Remove", systemImage: "trash", role: .destructive) { hostToDelete = host }
+            PegMenu(
+                title: "Options for \(host.name)", symbol: "ellipsis", fill: Palette.moss, ink: Palette.cream
+            ) {
+                MenuPlank(title: "Edit", symbol: "pencil", waits: true) { editing = HostDraft(host) }
+                MenuPlank(title: "Remove", symbol: "trash", destructive: true, waits: true) { hostToDelete = host }
             }
-            .menuStyle(.button)
-            .buttonStyle(PegButtonStyle(fill: Palette.moss, ink: Palette.cream))
             .offset(x: Space.xs, y: -Space.s)
         }
         .transition(.scale(scale: 0.9).combined(with: .opacity))
