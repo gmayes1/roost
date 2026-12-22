@@ -197,11 +197,7 @@ struct SettingsView: View {
             }
         }
         .task { reports = await FieldReports.shared.files() }
-        .alert(protectionError?.title ?? "Not Changed", item: $protectionError) { _ in
-            Button("OK") {}
-        } message: { error in
-            Text(error.message)
-        }
+        .notice(error: $protectionError)
     }
 
     private var protection: Binding<Bool> {

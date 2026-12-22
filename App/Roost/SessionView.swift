@@ -83,11 +83,6 @@ struct SessionView: View {
             .toolbar { sessionToolbar }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .toolbarVisibility(.hidden, for: .statusBar)
-            .alert(model.error?.title ?? "Can't Connect", item: $model.error) { _ in
-                Button("OK") { close() }
-            } message: { error in
-                Text(error.message)
-            }
             .onAppear {
                 focus = .canvas
                 hardware.start(model: model)
@@ -97,6 +92,7 @@ struct SessionView: View {
                 if !softKeyboard { focus = .canvas }
             }
         }
+        .notice(error: $model.error) { close() }
         .preferredColorScheme(.dark)
         .modifier(SessionFeedback(view: self))
     }
@@ -120,20 +116,11 @@ struct SessionView: View {
     @ToolbarContentBuilder
     private var sessionToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Menu {
-                Picker("Touch Mode", selection: $mode) {
-                    ForEach(Mode.allCases) { mode in
-                        Label(mode.rawValue, systemImage: mode.symbol).tag(mode)
-                    }
+            PegMenu(title: "Touch Mode: \(mode.rawValue)", symbol: mode.symbol) {
+                ForEach(Mode.allCases) { choice in
+                    MenuPlank(title: choice.rawValue, symbol: choice.symbol, selected: choice == mode) { mode = choice }
                 }
-                .pickerStyle(.inline)
-            } label: {
-                Label("Touch Mode: \(mode.rawValue)", systemImage: mode.symbol)
-                    .contentTransition(.symbolEffect(.replace))
             }
-            .animation(Motion.swap, value: mode)
-            .menuStyle(.button)
-            .buttonStyle(PegButtonStyle())
         }
         .sharedBackgroundVisibility(.hidden)
         .visibilityPriority(.high)
@@ -141,8 +128,6 @@ struct SessionView: View {
         if posture == .closed {
             ToolbarItem {
                 KeysMenu(model: model)
-                    .menuStyle(.button)
-                    .buttonStyle(PegButtonStyle())
             }
             .sharedBackgroundVisibility(.hidden)
             .visibilityPriority(.high)
@@ -171,47 +156,44 @@ struct SessionView: View {
         .sharedBackgroundVisibility(.hidden)
         .visibilityPriority(ToolbarItemVisibilityPriority(higherThan: .high))
 
-        ToolbarOverflowMenu {
-            Button("Connection Info", systemImage: "gauge.with.dots.needle.67percent") {
-                badge.toggle()
-            }
-            Button("Right Click", systemImage: "cursorarrow.rays") {
-                model.click(at: model.pointer, button: .right)
-            }
-            Button("Picture in Picture", systemImage: "pip.enter") {
-                model.pictureInPicture.start()
-            }
-            Button("Settings", systemImage: "gearshape") {
-                showSettings = true
-            }
-            Button("Refresh Screen", systemImage: "arrow.clockwise") {
-                model.refresh()
-            }
-            Button("Reset Zoom", systemImage: "arrow.down.right.and.arrow.up.left") {
-                model.framing.reset(animated: true)
-            }
-            ClipboardMenu(model: model, feedback: feedback)
-            Menu("Mac Shortcuts", systemImage: "command") {
-                Button("Spotlight", systemImage: "magnifyingglass") {
-                    model.tap(0x20, modifiers: [Keysym.command])
-                }
-                Button("Mission Control", systemImage: "rectangle.3.group") {
-                    model.tap(Keysym.up, modifiers: [Keysym.control])
-                }
-                Button("App Switcher", systemImage: "square.stack") {
-                    model.tap(Keysym.tab, modifiers: [Keysym.command])
-                }
-                Button("Force Quit…", systemImage: "xmark.octagon") {
-                    model.tap(Keysym.escape, modifiers: [Keysym.command, Keysym.option])
-                }
-            }
+        ToolbarItem {
+            PegMenu(title: "More", symbol: "ellipsis") { moreMenu }
         }
+        .sharedBackgroundVisibility(.hidden)
+        .visibilityPriority(.high)
 
         ToolbarItem(placement: .topBarPinnedTrailing) {
             Button("Disconnect", systemImage: "xmark", role: .close) { close() }
                 .buttonStyle(PegButtonStyle(fill: Palette.roof))
         }
         .sharedBackgroundVisibility(.hidden)
+    }
+
+    @ViewBuilder
+    private var moreMenu: some View {
+        MenuPlank(title: "Connection Info", symbol: "gauge.with.dots.needle.67percent") { badge.toggle() }
+        MenuPlank(title: "Right Click", symbol: "cursorarrow.rays") {
+            model.click(at: model.pointer, button: .right)
+        }
+        MenuPlank(title: "Picture in Picture", symbol: "pip.enter") { model.pictureInPicture.start() }
+        MenuPlank(title: "Refresh Screen", symbol: "arrow.clockwise") { model.refresh() }
+        MenuPlank(title: "Reset Zoom", symbol: "arrow.down.right.and.arrow.up.left") {
+            model.framing.reset(animated: true)
+        }
+        MenuPlank(title: "Settings", symbol: "gearshape.fill", waits: true) { showSettings = true }
+        MenuHeading(title: "Clipboard")
+        ClipboardPlanks(model: model, feedback: feedback)
+        MenuHeading(title: "Mac Shortcuts")
+        MenuPlank(title: "Spotlight", symbol: "magnifyingglass") { model.tap(0x20, modifiers: [Keysym.command]) }
+        MenuPlank(title: "Mission Control", symbol: "rectangle.3.group") {
+            model.tap(Keysym.up, modifiers: [Keysym.control])
+        }
+        MenuPlank(title: "App Switcher", symbol: "square.stack") {
+            model.tap(Keysym.tab, modifiers: [Keysym.command])
+        }
+        MenuPlank(title: "Force Quit…", symbol: "xmark.octagon") {
+            model.tap(Keysym.escape, modifiers: [Keysym.command, Keysym.option])
+        }
     }
 
     private func close() {
@@ -476,7 +458,6 @@ private struct TrackpadDeck: View {
                     }
                     .handCut(seed: 11)
                 TipView(TrackpadTip())
-                    .tipBackground(Palette.cream.opacity(0.1))
                     .padding(Space.m)
             }
             .contentShape(.rect)
@@ -645,75 +626,64 @@ private struct ConnectingOverlay: View {
     }
 }
 
-private struct ClipboardMenu: View {
+private struct ClipboardPlanks: View {
     let model: SessionModel
     let feedback: TouchFeedback
+    @Environment(\.pegMenu) private var menu
 
     var body: some View {
-        Menu("Clipboard", systemImage: "doc.on.clipboard") {
-            PasteButton(payloadType: String.self) { strings in
-                guard let text = strings.first else { return }
-                model.sendClipboard(text)
-                model.tap(0x76, modifiers: [Keysym.command])
-                feedback.typed("⌘V")
-            }
-            Button("Copy Mac Clipboard", systemImage: "doc.on.doc") {
-                UIPasteboard.general.string = model.remoteClipboard
-            }
-            .disabled(model.remoteClipboard == nil)
+        MenuPlank(title: "Copy Mac Clipboard", symbol: "doc.on.doc") {
+            UIPasteboard.general.string = model.remoteClipboard
         }
+        .disabled(model.remoteClipboard == nil)
+        PasteButton(payloadType: String.self) { strings in
+            guard let text = strings.first else { return }
+            model.sendClipboard(text)
+            model.tap(0x76, modifiers: [Keysym.command])
+            feedback.typed("⌘V")
+            menu?.close()
+        }
+        .labelStyle(.titleAndIcon)
+        .tint(Palette.leaf)
+        .padding(.horizontal, Space.s)
+        .frame(minHeight: 44)
     }
 }
 
 private struct KeysMenu: View {
-    @Bindable var model: SessionModel
+    let model: SessionModel
 
     var body: some View {
-        Menu {
-            Section("Hold for the Next Key") {
-                toggle("Command", "command", Keysym.command)
-                toggle("Option", "option", Keysym.option)
-                toggle("Control", "control", Keysym.control)
-                toggle("Shift", "shift", Keysym.shift)
-            }
-            Section {
-                Button("Escape", systemImage: "escape") {
-                    model.tap(Keysym.escape, modifiers: model.takeStickyModifiers())
+        PegMenu(
+            title: "Keys", symbol: "command", fill: model.stickyModifiers.isEmpty ? Palette.cream : Palette.yolk
+        ) {
+            VStack(alignment: .leading, spacing: Space.m) {
+                MenuHeading(title: "Hold for the Next Key")
+                HStack(spacing: Space.s) {
+                    ModifierToggle(model: model, title: "⌘", keysym: Keysym.command)
+                    ModifierToggle(model: model, title: "⌥", keysym: Keysym.option)
+                    ModifierToggle(model: model, title: "⌃", keysym: Keysym.control)
+                    ModifierToggle(model: model, title: "⇧", keysym: Keysym.shift)
                 }
-                Button("Tab", systemImage: "arrow.right.to.line") {
-                    model.tap(Keysym.tab, modifiers: model.takeStickyModifiers())
+                HStack(spacing: Space.s) {
+                    key("esc", Keysym.escape)
+                    key("tab", Keysym.tab)
+                    key("return", Keysym.returnKey)
                 }
-                Button("Return", systemImage: "return") {
-                    model.tap(Keysym.returnKey, modifiers: model.takeStickyModifiers())
-                }
-            }
-            Section("Arrows") {
-                ControlGroup {
-                    Button("Left", systemImage: "arrow.left") {
-                        model.tap(Keysym.left, modifiers: model.takeStickyModifiers())
-                    }
-                    Button("Up", systemImage: "arrow.up") {
-                        model.tap(Keysym.up, modifiers: model.takeStickyModifiers())
-                    }
-                    Button("Down", systemImage: "arrow.down") {
-                        model.tap(Keysym.down, modifiers: model.takeStickyModifiers())
-                    }
-                    Button("Right", systemImage: "arrow.right") {
-                        model.tap(Keysym.right, modifiers: model.takeStickyModifiers())
-                    }
+                HStack(spacing: Space.s) {
+                    key("←", Keysym.left)
+                    key("↑", Keysym.up)
+                    key("↓", Keysym.down)
+                    key("→", Keysym.right)
                 }
             }
-        } label: {
-            Label("Keys", systemImage: model.stickyModifiers.isEmpty ? "command" : "command.circle.fill")
-                .contentTransition(.symbolEffect(.replace))
+            .padding(.horizontal, Space.s)
+            .padding(.bottom, Space.m)
         }
-        .animation(Motion.swap, value: model.stickyModifiers.isEmpty)
     }
 
-    private func toggle(_ title: String, _ symbol: String, _ keysym: UInt32) -> some View {
-        Toggle(isOn: $model[sticky: keysym]) {
-            Label(title, systemImage: symbol)
-        }
+    private func key(_ title: String, _ keysym: UInt32) -> some View {
+        KeyButton(title: title) { model.tap(keysym, modifiers: model.takeStickyModifiers()) }
     }
 }
 
@@ -869,11 +839,6 @@ private struct PerformanceButton: View {
             model.wantsHighPerformance
                 ? "Turns High Performance off and reconnects" : "Turns High Performance on and reconnects"
         )
-        .contextMenu {
-            Text(detail)
-            if let reason = model.fallbackReason, state == .fellBack { Text(reason) }
-            Button("Connection Info", systemImage: "gauge.with.dots.needle.67percent", action: showInfo)
-        }
     }
 
     private var symbol: String {
@@ -909,7 +874,7 @@ private struct PerformanceButton: View {
 struct BoltTip: Tip {
     var title: Text { Text("High Performance") }
     var message: Text? {
-        Text("Yellow means smooth HEVC video is running. Tap to switch modes; touch and hold for details.")
+        Text("Yellow means smooth HEVC video is running. Tap to switch modes.")
     }
     var image: Image? { Image(systemName: "bolt.fill") }
 }

@@ -162,7 +162,7 @@ Text is never drawn through `paintedWood` or `handCut`. Depth is one flat, hard 
 
 ## Layout
 
-- `WallLayout` hangs boxes in columns at least 150 pt wide, up to five, each placed in the shortest column. Every second column starts 28 pt lower. At large text sizes it becomes one column.
+- `WallLayout` hangs boxes in columns 150 to 260 pt wide, up to five. The first row runs left to right, then each box goes in the shortest column. Every second column starts 28 pt lower. At large text sizes it becomes one column.
 - `Board` takes ordinary SwiftUI sections and draws them as planks nailed to the wall, at most 600 pt wide.
 - Gaps come from `Space`: 4, 8, 12, 16, 24.
 
@@ -181,6 +181,9 @@ Text is never drawn through `paintedWood` or `handCut`. Depth is one flat, hard 
 | First connection | `ArrivalWall`, removed by `IrisTransition` |
 | Reconnecting | `ReturnCard`, over the last picture |
 | Info over the Mac's picture | `Plate` |
+| Menu from a round button | `PegMenu` with `MenuPlank` rows |
+| Error or question | `notice`, asleep bird, one or two planks |
+| Tip | `BoardTipStyle` |
 
 Custom controls describe themselves to VoiceOver as the system switch or slider they replace.
 
@@ -206,6 +209,6 @@ With Reduce Motion on, birds stay still, roofs stay down and the hole becomes a 
 
 ## Known gaps
 
-- Menus, alerts, the keyboard and share sheets are still the system's own.
+- The keyboard, share sheet, Paste button and Shortcuts button are the system's own. Apple requires its own Paste button to read the clipboard without asking.
 - There is one appearance, for day and night.
-- Checked in the iOS Simulator with a stand-in session. The Duo's inner screen, a live session and iPad have not been checked.
+- Checked in the iOS Simulator, including both Duo screens, with a stand-in session. A live session and iPad have not been checked.
