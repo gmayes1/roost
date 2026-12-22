@@ -216,8 +216,8 @@ public actor RFBSession {
             while !Task.isCancelled {
                 switch try await transport.readUInt8() {
                 case 0:
-                    let resized = try await readFramebufferUpdate()
-                    try await requestUpdate(incremental: !resized)
+                    try await requestUpdate(incremental: true)
+                    if try await readFramebufferUpdate() { try await requestUpdate(incremental: false) }
                 case 1:
                     _ = try await transport.read(3)
                     let colors = Int(try await transport.readUInt16())

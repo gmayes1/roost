@@ -347,6 +347,44 @@ struct HPAccessUnitTests {
         #expect(a.collect(now: 0).units.map(\.donl) == [65535, 0])
     }
 
+    @Test(arguments: [0.02, 0.04, 0.2]) func `Slow but whole keyframe is not a loss`(spread: Double) {
+        var a = HPAccessUnitAssembler(tileIndexes: [1: 0], hold: 0.015)
+        for p in unit(from: 1, ts: 100, donl: 1) { a.ingest(p) }
+        _ = a.collect(now: 0)
+        var units = 0
+        var losses = 0
+        for (i, var p) in unit(from: 9, ts: 200, donl: 2, type: 19, count: 80).enumerated() {
+            p.arrival = 1 + spread * Double(i) / 80
+            a.ingest(p)
+            let batch = a.collect(now: p.arrival)
+            units += batch.units.count
+            losses += batch.losses.count
+        }
+        #expect(units == 1)
+        #expect(losses == 0)
+    }
+
+    @Test func `Gap inside an arriving unit is reported once after the hold`() {
+        var a = HPAccessUnitAssembler(tileIndexes: [1: 0], hold: 0.015)
+        var reported: [Double] = []
+        for (i, var p) in unit(from: 9, ts: 200, donl: 2, type: 19, count: 80).enumerated() where i != 10 {
+            p.arrival = Double(i) * 0.001
+            a.ingest(p)
+            if !a.collect(now: p.arrival).losses.isEmpty { reported.append(p.arrival) }
+        }
+        #expect(a.collect(now: 1).losses.isEmpty)
+        #expect(reported.count == 1)
+        #expect(reported.allSatisfy { $0 < 0.03 })
+    }
+
+    @Test func `Lost tail is reported once the next unit starts`() {
+        var a = HPAccessUnitAssembler(tileIndexes: [1: 0], hold: 0.015)
+        for p in unit(from: 1, ts: 100, donl: 1, count: 4).dropLast() { a.ingest(p) }
+        for p in unit(from: 5, ts: 200, donl: 2, at: 0.016) { a.ingest(p) }
+        #expect(a.collect(now: 0.02).losses.isEmpty)
+        #expect(a.collect(now: 0.032).losses.first?.reason == .incompleteUnit)
+    }
+
     @Test func `Unknown SSRC is ignored`() {
         var a = assembler()
         for p in unit(ssrc: 99, from: 1, ts: 10, donl: 1) { a.ingest(p) }
@@ -356,6 +394,78 @@ struct HPAccessUnitTests {
 
 @Suite("Keyframe policy")
 struct HPKeyframePolicyTests {
+    private func flow(_ policy: inout HPKeyframePolicy, from start: Double, to end: Double) {
+        for t in stride(from: start, through: end, by: 0.25) { policy.noteVideoPacket(at: t) }
+    }
+
+    private func requestTimes(
+        _ policy: inout HPKeyframePolicy, from start: Double, to end: Double, lastPicture: Double, awaiting: Bool
+    ) -> [Double] {
+        stride(from: start, through: end, by: 0.05).compactMap { now in
+            policy.noteVideoPacket(at: now)
+            let recovery = policy.poll(
+                now: now, lastPicture: lastPicture, tileCount: 4, awaitingKeyframe: awaiting)
+            return recovery.requests.contains(0) ? now : nil
+        }
+    }
+
+    @Test func `A throttled request is sent as soon as the limit allows`() {
+        var p = HPKeyframePolicy()
+        p.noteVideoPacket(at: 1)
+        #expect(p.request(tiles: [0, 2], reason: .incompleteUnit, at: 1) == [0, 2])
+        #expect(p.request(tiles: [2], reason: .incompleteUnit, at: 1.1).isEmpty)
+        let early = p.poll(now: 1.4, lastPicture: 1, tileCount: 4, awaitingKeyframe: false)
+        let due = p.poll(now: 1.55, lastPicture: 1, tileCount: 4, awaitingKeyframe: false)
+        p.noteVideoPacket(at: 2.5)
+        let after = p.poll(now: 2.5, lastPicture: 1, tileCount: 4, awaitingKeyframe: false)
+        #expect(early.requests.isEmpty)
+        #expect(due.requests == [2])
+        #expect(after.requests.isEmpty)
+    }
+
+    @Test func `Keyframe is requested again until one decodes`() {
+        var p = HPKeyframePolicy()
+        p.noteVideoPacket(at: 1)
+        #expect(p.request(tiles: [0], reason: .incompleteUnit, at: 1) == [0])
+        let times = requestTimes(&p, from: 1.05, to: 2.6, lastPicture: 1, awaiting: true)
+        #expect(times.count == 3)
+        #expect((times.first ?? .infinity) < 1.6)
+    }
+
+    @Test func `A decoded keyframe clears throttled requests`() {
+        var p = HPKeyframePolicy()
+        p.noteVideoPacket(at: 1)
+        _ = p.request(tiles: [1], reason: .incompleteUnit, at: 1)
+        _ = p.request(tiles: [1], reason: .incompleteUnit, at: 1.1)
+        p.noteKeyframe()
+        #expect(requestTimes(&p, from: 1.15, to: 2, lastPicture: 1.9, awaiting: false).isEmpty)
+    }
+
+    @Test func `Stall poll hands back requests to send`() {
+        var p = HPKeyframePolicy()
+        flow(&p, from: 0.25, to: 3.25)
+        let recovery = p.poll(now: 3.25, lastPicture: 0.25, tileCount: 4, awaitingKeyframe: false)
+        #expect(recovery == HPRecovery(requests: [0, 1, 2, 3]))
+    }
+
+    @Test func `Waking from a still screen is not a stall`() {
+        var p = HPKeyframePolicy()
+        p.noteVideoPacket(at: 1)
+        p.noteVideoPacket(at: 60)
+        let recovery = p.poll(now: 60.01, lastPicture: 1, tileCount: 4, awaitingKeyframe: false)
+        #expect(recovery == HPRecovery())
+    }
+
+    @Test func `Decoder restarts once per threshold`() {
+        var p = HPKeyframePolicy()
+        var restarts = 0
+        for now in stride(from: 1.0, through: 16.0, by: 0.05) {
+            p.noteVideoPacket(at: now)
+            if p.poll(now: now, lastPicture: 1, tileCount: 4, awaitingKeyframe: true).restartsDecoder { restarts += 1 }
+        }
+        #expect(restarts == 1)
+    }
+
     @Test func `Rate limits per tile`() {
         var p = HPKeyframePolicy()
         p.noteVideoPacket(at: 0.5)
@@ -387,7 +497,7 @@ struct HPKeyframePolicyTests {
 
     @Test func `Stall requests every tile and repeats`() {
         var p = HPKeyframePolicy()
-        p.noteVideoPacket(at: 3)
+        flow(&p, from: 0, to: 3)
         #expect(p.pollStall(now: 2.5, lastPicture: 0, tileCount: 4).isEmpty)
         #expect(p.pollStall(now: 3, lastPicture: 0, tileCount: 4) == [0, 1, 2, 3])
         p.noteVideoPacket(at: 4)
@@ -398,9 +508,11 @@ struct HPKeyframePolicyTests {
 
     @Test func `Decoder resets after 8 seconds`() {
         var p = HPKeyframePolicy()
-        p.noteVideoPacket(at: 8)
-        #expect(!p.shouldResetDecoder(now: 7.5, lastPicture: 0))
-        #expect(p.shouldResetDecoder(now: 8, lastPicture: 0))
+        flow(&p, from: 0, to: 8)
+        let early = p.shouldResetDecoder(now: 7.5, lastPicture: 0)
+        let late = p.shouldResetDecoder(now: 8, lastPicture: 0)
+        #expect(!early)
+        #expect(late)
     }
 }
 
@@ -538,6 +650,19 @@ struct HPVideoDecoderTests {
         decoder.noteGap()
         log.record(decoder.submit(nals: [nals.filter(\.isVCL)[1]], tile: 0))
         #expect(log.snapshot.frames.count == 5)
+    }
+
+    @Test func `Restart keeps parameter sets`() throws {
+        let stream = try #require(try encodeHEVC444())
+        let nals = annexBNALs(stream).map { HPNALUnit(bytes: $0, donl: 0) }
+        let log = FrameLog()
+        let decoder = HPVideoDecoder()
+        log.record(decoder.submit(nals: nals, tile: 0))
+        decoder.restart()
+        #expect(decoder.isWaitingForIRAP)
+        log.record(decoder.submit(nals: nals.filter(\.isVCL), tile: 0))
+        #expect(log.snapshot.frames.count == 10)
+        #expect(log.snapshot.problems.isEmpty)
     }
 
     @Test func `Reports missing parameter sets`() throws {
