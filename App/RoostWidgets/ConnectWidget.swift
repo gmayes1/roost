@@ -96,7 +96,7 @@ private struct ConnectWidgetView: View {
         default:
             VStack(alignment: .leading, spacing: 0) {
                 PerchMark()
-                    .frame(width: 54, height: 54)
+                    .frame(width: 46, height: 46)
                 Spacer(minLength: 8)
                 Text(name)
                     .font(.headline)
