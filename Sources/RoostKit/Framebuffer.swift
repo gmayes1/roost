@@ -38,16 +38,18 @@ final class Framebuffer {
     }
 
     func blit(_ bytes: [UInt8], x: Int, y: Int, w: Int, h: Int) {
+        bytes.withUnsafeBytes { blit($0, x: x, y: y, w: w, h: h) }
+    }
+
+    func blit(_ bytes: UnsafeRawBufferPointer, x: Int, y: Int, w: Int, h: Int) {
         guard let (cx, cy, cw, ch) = clamp(x: x, y: y, w: w, h: h), cx == x, cy == y else { return }
-        bytes.withUnsafeBytes { src in
-            var source = vImage_Buffer(
-                data: UnsafeMutableRawPointer(mutating: src.baseAddress!),
-                height: vImagePixelCount(ch), width: vImagePixelCount(cw), rowBytes: w * 4
-            )
-            withBuffer(x: cx, y: cy, w: cw, h: ch) { dest in
-                _ = vImageCopyBuffer(&source, &dest, 4, vImage_Flags(kvImageNoFlags))
-                _ = vImageOverwriteChannelsWithScalar_ARGB8888(255, &dest, &dest, 0x1, vImage_Flags(kvImageNoFlags))
-            }
+        var source = vImage_Buffer(
+            data: UnsafeMutableRawPointer(mutating: bytes.baseAddress!),
+            height: vImagePixelCount(ch), width: vImagePixelCount(cw), rowBytes: w * 4
+        )
+        withBuffer(x: cx, y: cy, w: cw, h: ch) { dest in
+            _ = vImageCopyBuffer(&source, &dest, 4, vImage_Flags(kvImageNoFlags))
+            _ = vImageOverwriteChannelsWithScalar_ARGB8888(255, &dest, &dest, 0x1, vImage_Flags(kvImageNoFlags))
         }
     }
 
@@ -108,93 +110,91 @@ enum ZRLE {
 
     static func decode(_ data: [UInt8], into framebuffer: Framebuffer, x: Int, y: Int, w: Int, h: Int) throws {
         var reader = ByteCursor(data)
-        var tileY = y
-        while tileY < y + h {
-            let tileHeight = min(64, y + h - tileY)
-            var tileX = x
-            while tileX < x + w {
-                let tileWidth = min(64, x + w - tileX)
-                try decodeTile(&reader, framebuffer, tileX, tileY, tileWidth, tileHeight)
-                tileX += 64
+        var palette: [UInt32] = []
+        try withUnsafeTemporaryAllocation(of: UInt32.self, capacity: 64 * 64) { tile in
+            var tileY = y
+            while tileY < y + h {
+                let tileHeight = min(64, y + h - tileY)
+                var tileX = x
+                while tileX < x + w {
+                    let tileWidth = min(64, x + w - tileX)
+                    try decodeTile(&reader, framebuffer, tile, &palette, tileX, tileY, tileWidth, tileHeight)
+                    tileX += 64
+                }
+                tileY += 64
             }
-            tileY += 64
         }
     }
 
-    private static func decodeTile(_ r: inout ByteCursor, _ fb: Framebuffer, _ x: Int, _ y: Int, _ w: Int, _ h: Int)
-        throws
-    {
+    private static func decodeTile(
+        _ r: inout ByteCursor, _ fb: Framebuffer, _ tile: UnsafeMutableBufferPointer<UInt32>,
+        _ palette: inout [UInt32], _ x: Int, _ y: Int, _ w: Int, _ h: Int
+    ) throws {
         let sub = try r.byte()
-        var tile = [UInt8](repeating: 255, count: w * h * 4)
-
-        func put(_ index: Int, _ p: (UInt8, UInt8, UInt8)) {
-            tile[index * 4] = p.0
-            tile[index * 4 + 1] = p.1
-            tile[index * 4 + 2] = p.2
-        }
-
+        let count = w * h
         switch sub {
         case 0:
-            let packed = try r.bytes(w * h * 3)
-            packed.withUnsafeBytes { src in
-                tile.withUnsafeMutableBytes { dst in
-                    var source = vImage_Buffer(
-                        data: UnsafeMutableRawPointer(mutating: src.baseAddress!), height: vImagePixelCount(h),
-                        width: vImagePixelCount(w), rowBytes: w * 3)
-                    var dest = vImage_Buffer(
-                        data: dst.baseAddress!, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4
-                    )
-                    _ = vImageConvert_RGB888toRGBA8888(&source, nil, 255, &dest, false, vImage_Flags(kvImageNoFlags))
-                }
+            try r.bytes(count * 3).withUnsafeBytes { src in
+                var source = vImage_Buffer(
+                    data: UnsafeMutableRawPointer(mutating: src.baseAddress!), height: vImagePixelCount(h),
+                    width: vImagePixelCount(w), rowBytes: w * 3)
+                var dest = vImage_Buffer(
+                    data: tile.baseAddress!, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4)
+                _ = vImageConvert_RGB888toRGBA8888(&source, nil, 255, &dest, false, vImage_Flags(kvImageNoFlags))
             }
         case 1:
             fb.fill(x: x, y: y, w: w, h: h, pixel: try r.cpixel())
             return
         case 2...16:
-            let palette = try (0..<Int(sub)).map { _ in try r.cpixel() }
+            try readPalette(&r, Int(sub), into: &palette)
             let bits = sub == 2 ? 1 : sub <= 4 ? 2 : 4
             let mask = (1 << bits) - 1
-            for row in 0..<h {
-                var shift = 8
-                var current = 0
-                for col in 0..<w {
-                    if shift == 8 || shift - bits < 0 {
-                        current = Int(try r.byte())
-                        shift = 8
+            let stride = (w * bits + 7) / 8
+            try r.bytes(stride * h).withUnsafeBufferPointer { packed in
+                try palette.withUnsafeBufferPointer { palette in
+                    for row in 0..<h {
+                        for col in 0..<w {
+                            let bit = col * bits
+                            let index = Int(packed[row * stride + bit >> 3]) >> (8 - bits - bit & 7) & mask
+                            guard index < palette.count else { throw Failure.truncated }
+                            tile[row * w + col] = palette[index]
+                        }
                     }
-                    shift -= bits
-                    let index = (current >> shift) & mask
-                    guard index < palette.count else { throw Failure.truncated }
-                    put(row * w + col, palette[index])
                 }
             }
         case 128:
             var i = 0
-            while i < w * h {
-                let p = try r.cpixel()
-                let run = try r.runLength()
-                for _ in 0..<run where i < w * h {
-                    put(i, p)
-                    i += 1
-                }
+            while i < count {
+                let pixel = try r.packedPixel()
+                let end = min(count, i + (try r.runLength()))
+                tile[i..<end].update(repeating: pixel)
+                i = end
             }
         case 130...255:
-            let palette = try (0..<Int(sub - 128)).map { _ in try r.cpixel() }
+            try readPalette(&r, Int(sub - 128), into: &palette)
             var i = 0
-            while i < w * h {
+            while i < count {
                 let value = try r.byte()
                 let index = Int(value & 0x7F)
                 guard index < palette.count else { throw Failure.truncated }
-                let run = value & 0x80 != 0 ? try r.runLength() : 1
-                for _ in 0..<run where i < w * h {
-                    put(i, palette[index])
+                if value & 0x80 == 0 {
+                    tile[i] = palette[index]
                     i += 1
+                } else {
+                    let end = min(count, i + (try r.runLength()))
+                    tile[i..<end].update(repeating: palette[index])
+                    i = end
                 }
             }
         default:
             throw Failure.badSubencoding(sub)
         }
-        fb.blit(tile, x: x, y: y, w: w, h: h)
+        fb.blit(UnsafeRawBufferPointer(tile), x: x, y: y, w: w, h: h)
+    }
+
+    private static func readPalette(_ r: inout ByteCursor, _ count: Int, into palette: inout [UInt32]) throws {
+        palette.removeAll(keepingCapacity: true)
+        for _ in 0..<count { palette.append(try r.packedPixel()) }
     }
 }
 
@@ -214,6 +214,11 @@ struct ByteCursor {
         guard offset + 3 <= bytes.count else { throw ZRLE.Failure.truncated }
         defer { offset += 3 }
         return (bytes[offset], bytes[offset + 1], bytes[offset + 2])
+    }
+
+    mutating func packedPixel() throws -> UInt32 {
+        let (b, g, r) = try cpixel()
+        return UInt32(littleEndian: UInt32(b) | UInt32(g) << 8 | UInt32(r) << 16 | 0xFF00_0000)
     }
 
     mutating func bytes(_ count: Int) throws -> ArraySlice<UInt8> {

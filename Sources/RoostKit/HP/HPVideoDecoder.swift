@@ -80,6 +80,11 @@ public final class HPVideoDecoder {
         isWaitingForIRAP = true
     }
 
+    public func restart() {
+        invalidateSession()
+        isWaitingForIRAP = true
+    }
+
     public func reset() {
         invalidateSession()
         parameterSets = HPParameterSets()

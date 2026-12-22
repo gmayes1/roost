@@ -534,6 +534,9 @@ public actor HPSession {
         let decode = roostSignposter.beginInterval("Decode", "\(batch.units.count) units")
         let outputs = decoder.submit(batch.units)
         roostSignposter.endInterval("Decode", decode)
+        if !decoder.isWaitingForIRAP, batch.units.contains(where: { $0.tile == 0 && $0.isIRAP }) {
+            policy.noteKeyframe()
+        }
         for output in outputs {
             switch output {
             case .frame(let frame):
@@ -575,8 +578,13 @@ public actor HPSession {
     }
 
     private func requestKeyframe(tiles: [Int], reason: HPKeyframeReason, now: Double) {
+        guard currentGroup != nil else { return }
+        sendKeyframeRequests(policy.request(tiles: tiles, reason: reason, at: now))
+    }
+
+    private func sendKeyframeRequests(_ tiles: [Int]) {
         guard let group = currentGroup else { return }
-        for tile in policy.request(tiles: tiles, reason: reason, at: now) where tile < group.count {
+        for tile in tiles where tile < group.count {
             let target = group.ssrcs[tile]
             firSequence &+= 1
             audioSocket.send(
@@ -593,10 +601,12 @@ public actor HPSession {
             let now = Self.now()
             adoptGroupIfNeeded(now: now)
             drainAssembler(now: now)
-            if lastPicture > 0 {
-                let stalled = policy.pollStall(now: now, lastPicture: lastPicture, tileCount: tileCount)
-                if !stalled.isEmpty { requestKeyframe(tiles: stalled, reason: .stall, now: now) }
-                if policy.shouldResetDecoder(now: now, lastPicture: lastPicture) { decoder.reset() }
+            if currentGroup != nil {
+                let recovery = policy.poll(
+                    now: now, lastPicture: lastPicture, tileCount: tileCount,
+                    awaitingKeyframe: decoder.isWaitingForIRAP)
+                sendKeyframeRequests(recovery.requests)
+                if recovery.restartsDecoder { decoder.restart() }
             }
             if elapsed >= 500 {
                 elapsed = 0

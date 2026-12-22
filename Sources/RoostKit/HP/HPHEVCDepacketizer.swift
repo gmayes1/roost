@@ -46,6 +46,22 @@ public struct HPHEVCDepacketizer: Sendable {
 
     public init() {}
 
+    static func canStartUnit(_ payload: [UInt8]) -> Bool {
+        guard payload.count >= 3, (payload[0] >> 1) & 0x3f == 49 else { return true }
+        return payload[2] & 0x80 != 0
+    }
+
+    static func startsKeyframe(_ payload: [UInt8]) -> Bool {
+        guard payload.count >= 3 else { return false }
+        let type: Int
+        switch (payload[0] >> 1) & 0x3f {
+        case 49: type = Int(payload[2] & 0x3f)
+        case 48: type = payload.count > 6 ? Int((payload[6] >> 1) & 0x3f) : -1
+        case let single: type = Int(single)
+        }
+        return (32...34).contains(type) || HPParameterSets.isIRAP(nalType: type)
+    }
+
     public mutating func reset(ssrc: UInt32? = nil) {
         if let ssrc { fragments[ssrc] = nil } else { fragments.removeAll() }
     }
@@ -106,16 +122,12 @@ public struct HPHEVCDepacketizer: Sendable {
             fragments[packet.ssrc] = frag
             return []
         }
-        guard var frag = fragments[packet.ssrc], frag.type == type, packet.sequence == frag.lastSequence &+ 1 else {
-            fragments[packet.ssrc] = nil
-            return []
-        }
+        guard var frag = fragments.removeValue(forKey: packet.ssrc), frag.type == type,
+            packet.sequence == frag.lastSequence &+ 1
+        else { return [] }
         frag.bytes.append(contentsOf: body)
         frag.lastSequence = packet.sequence
-        if end {
-            fragments[packet.ssrc] = nil
-            return [HPNALUnit(bytes: frag.bytes, donl: frag.donl)]
-        }
+        if end { return [HPNALUnit(bytes: frag.bytes, donl: frag.donl)] }
         fragments[packet.ssrc] = frag
         return []
     }
