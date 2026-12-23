@@ -56,6 +56,7 @@ jobs:
         run: swift test 2>&1 | tee "$RESULTS/swift-test.log"
 
       - name: Boot the simulator
+        if: ${{ !cancelled() }}
         run: |
           udid="$(xcrun simctl list devices available -j | jq -r --arg name "$DEVICE" '
             [.devices | to_entries[]
@@ -69,6 +70,7 @@ jobs:
           echo "UDID=$udid" >> "$GITHUB_ENV"
 
       - name: Build and test
+        if: ${{ !cancelled() && env.UDID != '' }}
         run: |
           args=()
           if [ -n "$ONLY" ]; then
@@ -102,9 +104,9 @@ jobs:
         run: |
           if [ -d "$RESULTS/tests.xcresult" ]; then
             xcrun xcresulttool get test-results summary --path "$RESULTS/tests.xcresult" --compact | tee "$RESULTS/summary.json" |
-              jq -r '"### Tests: \(.result)\n\(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped", (.testFailures[]? | "- FAILED `\(.testIdentifierString)`: \(.failureText | gsub("\n"; " "))")' >> "$GITHUB_STEP_SUMMARY"
+              jq -r '"### Tests: \(.result)\n\(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped", (.testFailures[]? | "- FAILED `\(.testIdentifierString)`: \(.failureText | gsub("\n"; " "))")' | tee -a "$GITHUB_STEP_SUMMARY"
           else
-            echo "### Tests: did not run" >> "$GITHUB_STEP_SUMMARY"
+            echo "### Tests: did not run" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload screenshot and results
