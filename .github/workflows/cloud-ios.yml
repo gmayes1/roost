@@ -1,0 +1,116 @@
+name: Cloud iOS
+
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Space-separated tests to run (Target/Class[/method]). Empty runs the default set."
+        required: false
+        type: string
+        default: ""
+      device:
+        description: "Simulator name. The newest installed iOS that has it is used."
+        required: false
+        type: string
+        default: "iPhone 17"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.label.name || 'manual' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  simulator:
+    name: Cloud simulator
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'cloud-ios'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      RESULTS: ${{ github.workspace }}/ci-results
+      DERIVED_DATA: ${{ github.workspace }}/../derived-data
+      DEVICE: ${{ inputs.device || 'iPhone 17' }}
+      ONLY: ${{ inputs.only }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Record the machine
+        run: |
+          mkdir -p "$RESULTS"
+          { sw_vers; xcodebuild -version; df -h /; } | tee "$RESULTS/machine.txt"
+
+      - name: Verify Metal toolchain
+        run: xcrun metal --version || { xcodebuild -downloadComponent MetalToolchain && xcrun metal --version; }
+
+      - name: Test the Swift package
+        run: swift test 2>&1 | tee "$RESULTS/swift-test.log"
+
+      - name: Boot the simulator
+        run: |
+          udid="$(xcrun simctl list devices available -j | jq -r --arg name "$DEVICE" '
+            [.devices | to_entries[]
+              | select(.key | test("SimRuntime\\.iOS-[0-9]+(-[0-9]+)*$"))
+              | (.key | sub(".*\\.iOS-"; "") | split("-") | map(tonumber)) as $version
+              | .value[] | select(.name == $name) | {version: $version, udid}]
+            | max_by(.version) | .udid // empty')"
+          [ -n "$udid" ] || { echo "::error::No installed iOS has a simulator named $DEVICE."; exit 1; }
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+
+      - name: Build and test
+        run: |
+          args=()
+          if [ -n "$ONLY" ]; then
+            read -r -a tests <<< "$ONLY"
+            args=("${tests[@]/#/-only-testing:}")
+          fi
+          xcodebuild test \
+            -project Roost.xcodeproj -scheme Roost \
+            -destination "id=$UDID" -derivedDataPath "$DERIVED_DATA" \
+            -skipMacroValidation -skipPackagePluginValidation \
+            -resultBundlePath "$RESULTS/tests.xcresult" -collect-test-diagnostics never \
+            "${args[@]+"${args[@]}"}" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            2>&1 | tee "$RESULTS/xcodebuild.log" | { if command -v xcbeautify >/dev/null; then xcbeautify --renderer github-actions; else cat; fi; }
+
+      - name: Launch the app and take a screenshot
+        if: ${{ !cancelled() }}
+        run: |
+          app="$DERIVED_DATA/Build/Products/Debug-iphonesimulator/Roost.app"
+          [ -d "$app" ] || { echo "::error::No built app to launch."; exit 1; }
+          bundle="$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$app"
+          pid="$(xcrun simctl launch --terminate-running-process "$UDID" "$bundle" | awk '{print $NF}')"
+          sleep 15
+          xcrun simctl io "$UDID" screenshot "$RESULTS/launch.png"
+          kill -0 "$pid" || { echo "::error::The app exited within 15 seconds of launch."; exit 1; }
+
+      - name: Report result
+        if: always()
+        run: |
+          if [ -d "$RESULTS/tests.xcresult" ]; then
+            xcrun xcresulttool get test-results summary --path "$RESULTS/tests.xcresult" --compact | tee "$RESULTS/summary.json" |
+              jq -r '"### Tests: \(.result)\n\(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped", (.testFailures[]? | "- FAILED `\(.testIdentifierString)`: \(.failureText | gsub("\n"; " "))")' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Tests: did not run" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload screenshot and results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cloud-ios-results
+          path: ci-results
+          retention-days: 14
