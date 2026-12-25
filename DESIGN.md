@@ -166,6 +166,21 @@ Text is never drawn through `paintedWood` or `handCut`. Depth is one flat, hard 
 - `Board` takes ordinary SwiftUI sections and draws them as planks nailed to the wall, at most 600 pt wide.
 - Gaps come from `Space`: 4, 8, 12, 16, 24.
 
+### Apple's layout rules
+
+This app follows Apple's [Human Interface Guidelines: Layout](https://developer.apple.com/design/human-interface-guidelines/layout), as revised on 9 September 2026. The rules above are how Roost applies it. Where they are silent, Apple's page decides.
+
+- **Hierarchy.** The most important thing sits near the top and the leading edge. Use leading and trailing, never left and right.
+- **Grouping.** Space first, then a shape or a separator. Align items, and indent to show what belongs to what.
+- **Size classes.** Choose a layout from the size classes and the space available, never from the device model or the orientation. Handle all four combinations.
+- **Same features everywhere.** A smaller size may show less at once, but it can't remove something.
+- **Safe areas.** Content and controls stay inside them. Only backgrounds run past them.
+- **Text size.** Items stack and rows grow as text does. Nothing is cut off.
+- **Art.** Scale it to fill without changing its proportions.
+- **Controls over content.** Apple sets them apart with Liquid Glass and scroll edge effects. Roost uses solid wood and paint instead, on purpose.
+
+Before finishing, preview the smallest and largest sizes, the largest accessibility text size, and a right-to-left language.
+
 ## iPhone Duo
 
 Follows Apple's [Preparing your app for iPhone Duo](https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo) and [Designing for iPhone Duo](https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo).
@@ -223,3 +238,4 @@ With Reduce Motion on, birds stay still, roofs stay down and the hole becomes a 
 - The keyboard, share sheet, Paste button and Shortcuts button are the system's own. Apple requires its own Paste button to read the clipboard without asking.
 - There is one appearance, for day and night.
 - Checked in the iOS Simulator, in every Duo pose, and on an iPhone and an iPad, with a stand-in session. A live session and Split View have not been checked.
+- Icons in round buttons stop growing at xxLarge (`App/Roost/Craft.swift:74`), short of the accessibility sizes.
