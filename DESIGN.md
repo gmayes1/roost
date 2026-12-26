@@ -1,7 +1,7 @@
 ---
 version: alpha
 name: Roost
-description: Every Mac is a nest box on a painted garden wall. The bird inside tells you whether the Mac is awake. Flat, hand-cut shapes in matchbox-label colours, with nothing left at the system's default look.
+description: Every Mac is a nest box on a painted garden wall. The bird inside tells you whether the Mac is awake. Flat, hand-cut shapes in matchbox-label colours, with Liquid Glass for everything you press.
 
 colors:
   leaf: "#2F6B4F"
@@ -128,20 +128,20 @@ Roost is a wall of nest boxes. Each saved Mac is a box, and a bird lives in it. 
 - The bird carries information. Eyes open means the Mac answered. Asleep means it didn't, and the box says so in words.
 - Knocking on a box connects. The roof lifts and the bird leans out while a finger is down.
 - The Mac's screen arrives through the hole, which widens until it fills the display.
-- Nothing ships with the system's default look. SwiftUI's own building blocks are used for behaviour and accessibility, and every visible part is drawn here.
+- The wall, the boxes, the birds and the boards are painted and drawn here. They are the content. Buttons, menus, keys, switches and sliders are Liquid Glass, so what you press never looks like part of the wall.
 
 ## Colors
 
-- **Leaf** `{colors.leaf}`: the wall, and anything switched on or chosen.
+- **Leaf** `{colors.leaf}`: the wall, and a switch or slider that is on.
 - **Moss** `{colors.moss}`: the trackpad and the options peg on a box.
-- **Cream** `{colors.cream}`: boxes, boards, keys, and text on the wall.
-- **Sand** `{colors.sand}`: unpainted wood, for boxes not yet saved, tracks, and disabled buttons.
+- **Cream** `{colors.cream}`: boxes, boards, and text on the wall.
+- **Sand** `{colors.sand}`: unpainted wood, for boxes not yet saved, and the quieter button in a notice.
 - **Ink** `{colors.ink}`: text on cream, sand, yolk and roof.
 - **Hollow** `{colors.hollow}`: the inside of a hole.
 - **Bark** `{colors.bark}`: notes on cream and sand.
 - **Roof** `{colors.roof}`: roofs, Disconnect, right-click and hold feedback.
 - **Brick** `{colors.brick}`: icons and warnings on cream, where Roof is too light to read.
-- **Yolk** `{colors.yolk}`: beaks, the main button, a held key, High Performance running.
+- **Yolk** `{colors.yolk}`: beaks, and the glass tint of the main button, a held key and High Performance running.
 
 ## Typography
 
@@ -158,13 +158,38 @@ The shaders are in `App/Roost/Print.metal`.
 | `handCut` | Bends edges slightly, as if cut by hand | Boxes, boards, dividers |
 | `inkStamp` | Dry patches in printed letters | Screen titles |
 
-Text is never drawn through `paintedWood` or `handCut`. Depth is one flat, hard shadow below the shape, never a blur.
+Text is never drawn through `paintedWood` or `handCut`. Painted things have one flat, hard shadow, never a blur.
+
+Controls use none of these shaders. They are Liquid Glass: untinted unless the colour says something, and tinted with Yolk, Roof, Moss or Sand when it does. Glass never sits on glass, so keys inside a menu are plain fills.
 
 ## Layout
 
 - `WallLayout` hangs boxes in columns 150 to 260 pt wide, up to four, and an even number once the boxes need more than one row. The first row runs left to right, then each box goes in the shortest column. Every second column starts 28 pt lower. At large text sizes it becomes one column.
 - `Board` takes ordinary SwiftUI sections and draws them as planks nailed to the wall, at most 600 pt wide.
 - Gaps come from `Space`: 4, 8, 12, 16, 24.
+
+### Screen by screen
+
+This section takes Apple's [Human Interface Guidelines: Layout](https://developer.apple.com/design/human-interface-guidelines/layout) and settles what it means here. If this file and that page disagree, Apple's page wins: fix this file in the same change.
+
+| Screen | What leads | Controls | When the space changes |
+|---|---|---|---|
+| Wall | The first saved Mac, at top leading. Macs found nearby come after the saved ones | Settings and Add Mac at top trailing. Options on each box's top trailing corner | One to four columns, set by width alone. One column at large text sizes |
+| Session | The Mac's picture | Disconnect alone at top leading, away from the rest. Touch Mode, Keyboard, Keys, High Performance and Mac Controls together at top trailing | High Performance is the last to leave the bar. In a short window, Keys moves into Mac Controls |
+| Session, folded or narrow | The picture, on the upper or leading part | A trackpad on the other part, with the key strip above it | The picture is the same view in every arrangement, so it never reloads |
+| Settings, Add Mac | The first thing people need: how touch starts, or the Mac's name and address | Cancel at top leading, Save or Done at top trailing | One column of planks, at most 600 wide |
+| Notice | The bird, then what happened | The safe answer first, then the other | One column of planks. It scrolls when the text is long |
+
+- **What runs to the edges:** the wall, and the Mac's picture when it fills the screen. Boxes, boards, keys and buttons stay inside the safe area and off the fold.
+- **What may cover the picture:** only glass buttons and small `Plate` readouts, at the edges. The middle belongs to the Mac.
+- **Large text:** the wall becomes one column, a choice becomes a menu, and rows grow taller. Nothing is shortened to fit.
+- **Grouping:** one `Board` section holds one subject. A row and its explanation share a label, with the explanation under the name.
+- **Right to left:** the wall and the bars mirror. The Mac's picture and the arrow keys never do.
+- **Bars:** the wall and the boards scroll under the bar with the system's edge effect. The screen title is painted lettering in the bar and has no glass, because it isn't a control.
+
+**Adding a session control?** Put it in Mac Controls. It earns a place in the bar only if people need it while their other hand is on the picture, and then another has to leave.
+
+Before finishing, look at the smallest iPhone, an iPhone Duo in each pose, an iPad, the largest accessibility text size, and a right-to-left language.
 
 ## iPhone Duo
 
@@ -183,30 +208,28 @@ Follows Apple's [Preparing your app for iPhone Duo](https://developer.apple.com/
 |---|---|
 | Mac, and its bird | `MacBox`, `BlinkingHole`, `NestHole` |
 | A Mac found nearby but not saved | `EmptyBox`: bare wood, empty hole, plus sign |
-| Main button | `PlankButtonStyle` |
-| Round button | `PegButtonStyle` |
-| Switch, with the bird as its knob | `PerchToggleStyle` |
-| Slider, with the bird as its handle | `PerchSlider` |
-| Pick one of a few | `ChoicePegs` |
-| Keys | `KeycapStyle`, which sinks and stays down while held |
+| Main button | `PlankButtonStyle`: glass tinted Yolk |
+| Round button | `PegButtonStyle`: a glass circle |
+| Switch | `PerchToggleStyle`: the system switch in Leaf |
+| Slider | `PerchSlider`: the system slider in Leaf |
+| Pick one of a few | `ChoicePegs`: a segmented control, or a menu when the names don't fit |
+| Keys | `KeycapStyle`: glass, tinted Yolk while held |
 | First connection | `ArrivalWall`, removed by `IrisTransition` |
 | Reconnecting | `ReturnCard`, over the last picture |
 | Info over the Mac's picture | `Plate` |
-| Menu from a round button | `PegMenu` with `MenuPlank` rows |
+| Menu from a round button | `PegMenu`: a system popover with `MenuPlank` rows |
 | Error or question | `notice`, asleep bird, one or two planks |
 | Tip | `BoardTipStyle` |
-
-Custom controls describe themselves to VoiceOver as the system switch or slider they replace.
 
 ## Motion
 
 | Token | Curve | Used for |
 |---|---|---|
-| `Motion.hop` | spring, 0.35 s, some bounce | Birds, roofs, switches |
+| `Motion.hop` | spring, 0.35 s, some bounce | Birds, roofs |
 | `Motion.iris` | slow-fast-slow, 0.6 s | The hole opening onto the Mac |
 | `Motion.arrive` | spring, 0.3 s, no bounce | Panels appearing |
 | `Motion.leave` | ease out, 0.2 s | Panels leaving |
-| `Motion.swap` | snappy, 0.2 s | Presses and symbol changes |
+| `Motion.swap` | snappy, 0.2 s | Symbol changes |
 
 With Reduce Motion on, birds stay still, roofs stay down and the hole becomes a fade.
 
@@ -215,11 +238,14 @@ With Reduce Motion on, birds stay still, roofs stay down and the hole becomes a 
 - Do say in words anything the bird says with its eyes.
 - Do keep touch targets at 44 pt.
 - Don't put white or cream text on Roof or Yolk.
-- Don't use glass, blur, gradients or glows.
-- Don't put a stock `List`, `Form`, `Toggle`, `Slider` or bordered button on screen.
+- Don't paint a control, or put glass on a box, a board or the wall.
+- Don't put a bar or a fill under a row of controls.
+- Don't use a stock `List` or `Form`. `Board` lays out the same sections as painted planks.
 
 ## Known gaps
 
 - The keyboard, share sheet, Paste button and Shortcuts button are the system's own. Apple requires its own Paste button to read the clipboard without asking.
 - There is one appearance, for day and night.
 - Checked in the iOS Simulator, in every Duo pose, and on an iPhone and an iPad, with a stand-in session. A live session and Split View have not been checked.
+- Icons in round buttons stop growing at xxLarge (`PegButtonStyle`), short of the accessibility sizes.
+- The glass controls haven't been built or seen on a device. Check them over a white and a black Mac screen, and check ink on Yolk, Roof and Sand.

@@ -705,7 +705,7 @@ private struct KeysMenu: View {
 
     var body: some View {
         PegMenu(
-            title: "Keys", symbol: "command", fill: model.stickyModifiers.isEmpty ? Palette.cream : Palette.yolk
+            title: "Keys", symbol: "command", fill: model.stickyModifiers.isEmpty ? nil : Palette.yolk
         ) {
             KeyGrid(model: model)
         }
@@ -891,7 +891,7 @@ private struct PerformanceButton: View {
                 .contentTransition(.symbolEffect(.replace))
                 .symbolRenderingMode(.monochrome)
         }
-        .buttonStyle(PegButtonStyle(fill: tint, ink: state == .fellBack ? Palette.brick : Palette.ink))
+        .buttonStyle(PegButtonStyle(fill: state == .active || state == .trying ? Palette.yolk : nil))
         .accessibilityValue(detail)
         .accessibilityHint(
             model.wantsHighPerformance
@@ -904,14 +904,6 @@ private struct PerformanceButton: View {
         case .active, .trying: "bolt.fill"
         case .fellBack: "bolt.trianglebadge.exclamationmark.fill"
         case .off: "bolt.slash"
-        }
-    }
-
-    private var tint: Color {
-        switch state {
-        case .active, .trying: Palette.yolk
-        case .fellBack: Palette.cream
-        case .off: Palette.sand
         }
     }
 

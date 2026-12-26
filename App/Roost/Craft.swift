@@ -60,25 +60,20 @@ struct Signboard: View {
 }
 
 struct PegButtonStyle: ButtonStyle {
-    var fill = Palette.cream
-    var ink = Palette.ink
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var fill: Color?
+    var ink: Color?
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let down = configuration.isPressed
         configuration.label
             .labelStyle(.iconOnly)
             .font(.body.weight(.bold))
-            .foregroundStyle(isEnabled ? ink : Palette.bark)
+            .foregroundStyle(ink ?? (fill == nil ? Color.primary : Palette.ink))
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-            .frame(width: 40, height: 40)
-            .background(isEnabled ? fill : Palette.sand, in: .circle)
-            .offset(y: down ? 3 : 0)
-            .background { Circle().fill(Palette.ink.opacity(0.55)).offset(y: 3) }
-            .frame(width: 44, height: 47)
+            .frame(width: 44, height: 44)
             .contentShape(.circle)
-            .animation(reduceMotion ? nil : Motion.swap, value: down)
+            .glassEffect(.regular.tint(fill).interactive(isEnabled), in: .circle)
+            .opacity(isEnabled ? 1 : 0.5)
     }
 }
 
@@ -87,66 +82,42 @@ struct PlankButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let down = configuration.isPressed
         configuration.label
             .font(.headline.weight(.heavy))
-            .foregroundStyle(isEnabled ? Palette.ink : Palette.bark)
+            .foregroundStyle(Palette.ink)
             .padding(.horizontal, Space.l)
             .frame(minHeight: 44)
-            .background { Plate(fill: isEnabled ? fill : Palette.sand, radius: Radius.key, seed: 4) }
-            .offset(y: down ? 2 : 0)
             .contentShape(.rect)
-            .animation(Motion.swap, value: down)
+            .glassEffect(.regular.tint(fill).interactive(isEnabled), in: .rect(cornerRadius: Radius.board))
+            .opacity(isEnabled ? 1 : 0.5)
     }
 }
 
 struct KeycapStyle: ButtonStyle {
     var held = false
+    @Environment(\.pegMenu) private var menu
 
     func makeBody(configuration: Configuration) -> some View {
-        let down = configuration.isPressed || held
-        configuration.label
-            .foregroundStyle(Palette.ink)
-            .background(held ? Palette.yolk : Palette.cream, in: .rect(cornerRadius: Radius.key))
-            .offset(y: down ? 3 : 0)
-            .background {
-                RoundedRectangle(cornerRadius: Radius.key).fill(held ? Palette.brick : Palette.bark).offset(y: 4)
-            }
+        let label = configuration.label
+            .foregroundStyle(held ? Palette.ink : Color.primary)
             .contentShape(.rect)
-            .animation(Motion.swap, value: down)
+        if menu == nil {
+            label.glassEffect(
+                .regular.tint(held ? Palette.yolk : nil).interactive(), in: .rect(cornerRadius: Radius.key))
+        } else {
+            label
+                .background(
+                    held ? Palette.yolk : Color.primary.opacity(configuration.isPressed ? 0.24 : 0.12),
+                    in: .rect(cornerRadius: Radius.key))
+        }
     }
 }
 
 struct PerchToggleStyle: ToggleStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
     func makeBody(configuration: Configuration) -> some View {
-        Button {
-            configuration.isOn.toggle()
-        } label: {
-            HStack(spacing: Space.m) {
-                configuration.label.frame(maxWidth: .infinity, alignment: .leading)
-                track(configuration.isOn)
-            }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .opacity(isEnabled ? 1 : 0.5)
-        .accessibilityRepresentation {
-            Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch)
-        }
-    }
-
-    private func track(_ on: Bool) -> some View {
-        Capsule()
-            .fill(on ? Palette.leaf : Palette.sand)
-            .overlay { Capsule().strokeBorder(Palette.ink.opacity(on ? 0.25 : 0.45), lineWidth: 1.5) }
-            .frame(width: 62, height: 34)
-            .overlay(alignment: on ? .trailing : .leading) {
-                NestHole(awake: on, out: on ? 0.8 : 0.1, glance: on ? 1 : 0)
-                    .padding(2)
-            }
-            .animation(Motion.hop, value: on)
+        Toggle(isOn: configuration.$isOn) { configuration.label }
+            .toggleStyle(.switch)
+            .tint(Palette.leaf)
     }
 }
 
@@ -157,36 +128,10 @@ struct PerchSlider: View {
     let label: LocalizedStringKey
 
     var body: some View {
-        GeometryReader { proxy in
-            let size: CGFloat = 34
-            let travel = max(proxy.size.width - size, 1)
-            let part = (value - range.lowerBound) / (range.upperBound - range.lowerBound)
-            let stops = Int(((range.upperBound - range.lowerBound) / step).rounded())
-            ZStack(alignment: .leading) {
-                Capsule().fill(Palette.sand).frame(height: 8)
-                Capsule().fill(Palette.leaf).frame(width: size / 2 + travel * part, height: 8)
-                ForEach(0...stops, id: \.self) { stop in
-                    Circle().fill(Palette.bark).frame(width: 3, height: 3)
-                        .offset(x: size / 2 - 1.5 + travel * CGFloat(stop) / CGFloat(stops))
-                }
-                NestHole(out: 0.8, glance: part * 2 - 1)
-                    .frame(width: size)
-                    .offset(x: travel * part)
-            }
-            .frame(maxHeight: .infinity)
-            .contentShape(.rect)
-            .gesture(
-                DragGesture(minimumDistance: 0).onChanged { drag in
-                    let raw = Double((drag.location.x - size / 2) / travel)
-                    let snapped = (min(max(raw, 0), 1) * Double(stops)).rounded() / Double(stops)
-                    let next = range.lowerBound + snapped * (range.upperBound - range.lowerBound)
-                    if next != value { withAnimation(Motion.swap) { value = next } }
-                }
-            )
-        }
-        .frame(height: 44)
-        .sensoryFeedback(.selection, trigger: value)
-        .accessibilityRepresentation { Slider(value: $value, in: range, step: step) { Text(label) } }
+        Slider(value: $value, in: range, step: step) { Text(label) }
+            .tint(Palette.leaf)
+            .frame(minHeight: 44)
+            .sensoryFeedback(.selection, trigger: value)
     }
 }
 
@@ -195,46 +140,24 @@ struct ChoicePegs<Value: Hashable>: View {
     let symbol: String
     let options: [(value: Value, name: String)]
     @Binding var selection: Value
-    @Namespace private var pegs
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             Label(title, systemImage: symbol)
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: Space.xs) { choices }
-                VStack(spacing: Space.xs) { choices }
+                picker.pickerStyle(.segmented)
+                picker.pickerStyle(.menu)
             }
-            .padding(Space.xs)
-            .background(Palette.sand, in: .rect(cornerRadius: Radius.board))
+            .labelsHidden()
         }
         .sensoryFeedback(.selection, trigger: selection)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(title)
     }
 
-    private var choices: some View {
-        ForEach(options, id: \.value) { option in
-            let on = option.value == selection
-            Button {
-                withAnimation(Motion.hop) { selection = option.value }
-            } label: {
-                Text(option.name)
-                    .font(.subheadline.weight(on ? .heavy : .medium))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .foregroundStyle(on ? Palette.cream : Palette.ink)
-                    .frame(maxWidth: .infinity, minHeight: 40)
-                    .padding(.horizontal, Space.s)
-                    .background {
-                        if on {
-                            RoundedRectangle(cornerRadius: Radius.key).fill(Palette.leaf)
-                                .matchedGeometryEffect(id: "peg", in: pegs)
-                        }
-                    }
-                    .contentShape(.rect)
+    private var picker: some View {
+        Picker(title, selection: $selection) {
+            ForEach(options, id: \.value) { option in
+                Text(option.name).tag(option.value)
             }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(on ? .isSelected : [])
         }
     }
 }
@@ -389,7 +312,6 @@ private struct SignedScreen: ViewModifier {
                 }
             }
             .toolbarTitleDisplayMode(.inline)
-            .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
     }
 }
 
