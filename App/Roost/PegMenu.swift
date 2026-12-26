@@ -25,8 +25,8 @@ extension EnvironmentValues {
 struct PegMenu<Content: View>: View {
     let title: String
     let symbol: String
-    var fill = Palette.cream
-    var ink = Palette.ink
+    var fill: Color?
+    var ink: Color?
     @ViewBuilder let content: Content
     @State private var state = MenuState()
 
@@ -45,13 +45,8 @@ struct PegMenu<Content: View>: View {
                 ScrollView { planks }
             }
             .frame(width: 280)
-            .foregroundStyle(Palette.ink)
-            .tint(Palette.brick)
-            .labelStyle(BoardLabelStyle())
-            .environment(\.colorScheme, .light)
             .environment(\.pegMenu, state)
             .presentationCompactAdaptation(.popover)
-            .presentationBackground { Rectangle().fill(Palette.cream).wood(seed: 12, strength: 0.06) }
             .onDisappear { state.closed() }
         }
     }
@@ -71,6 +66,7 @@ struct MenuPlank: View {
     let action: () -> Void
     @Environment(\.pegMenu) private var menu
     @Environment(\.isEnabled) private var isEnabled
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 28
 
     var body: some View {
         Button {
@@ -81,19 +77,18 @@ struct MenuPlank: View {
                 menu?.close()
             }
         } label: {
-            HStack {
-                Label {
-                    Text(title).foregroundStyle(destructive ? Palette.brick : Palette.ink)
-                } icon: {
-                    Image(systemName: symbol)
-                }
+            HStack(spacing: Space.m) {
+                Image(systemName: symbol)
+                    .frame(width: iconWidth)
+                    .accessibilityHidden(true)
+                Text(title).multilineTextAlignment(.leading)
                 Spacer(minLength: Space.s)
                 if selected {
                     Image(systemName: "checkmark")
                         .font(.body.weight(.black))
-                        .foregroundStyle(Palette.leaf)
                 }
             }
+            .foregroundStyle(destructive ? Color.red : .primary)
             .opacity(isEnabled ? 1 : 0.45)
             .padding(.horizontal, Space.s)
             .frame(maxWidth: .infinity, minHeight: 44)
@@ -106,7 +101,7 @@ struct MenuPlank: View {
 private struct MenuPlankStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed ? Palette.sand : .clear, in: .rect(cornerRadius: Radius.key))
+            .background(Color.primary.opacity(configuration.isPressed ? 0.12 : 0), in: .rect(cornerRadius: Radius.key))
             .contentShape(.rect)
     }
 }
@@ -118,7 +113,7 @@ struct MenuHeading: View {
         Text(title)
             .font(.subheadline.weight(.black).width(.condensed))
             .textCase(.uppercase)
-            .foregroundStyle(Palette.bark)
+            .foregroundStyle(.secondary)
             .padding(.horizontal, Space.s)
             .padding(.top, Space.m)
             .padding(.bottom, Space.xs)
